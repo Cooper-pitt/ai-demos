@@ -10,6 +10,21 @@ CREATE ROLE finance LOGIN PASSWORD :'finance_password';
 -- By default every role may create temporary tables. Neither role needs to.
 REVOKE TEMPORARY ON DATABASE business FROM PUBLIC;
 
+-- By default every role may also write "large objects". Taking that from a role alone does
+-- nothing, because the right comes from PUBLIC.
+DO $$
+DECLARE
+    large_object_function regprocedure;
+BEGIN
+    FOR large_object_function IN
+        SELECT oid FROM pg_proc
+        WHERE pronamespace = 'pg_catalog'::regnamespace
+          AND (proname LIKE 'lo\_%' OR proname IN ('loread', 'lowrite'))
+    LOOP
+        EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', large_object_function);
+    END LOOP;
+END $$;
+
 GRANT USAGE ON SCHEMA public TO sales, finance;
 
 GRANT SELECT ON customers, orders, order_lines, refunds, inventory TO sales, finance;

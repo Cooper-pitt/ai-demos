@@ -43,6 +43,7 @@ def check(sql: str) -> None:
 
     _check_tables(query)
     _check_functions(query)
+    _check_types(query)
 
 
 def _check_tables(query: exp.Expression) -> None:
@@ -53,13 +54,41 @@ def _check_tables(query: exp.Expression) -> None:
 
     for table in query.find_all(exp.Table):
         in_public = table.db in ("", "public") and not table.catalog
-        is_cte = table.name in cte_names and not table.db
+        is_cte = not table.db and table.name in _visible_ctes(table)
         if not in_public or not (table.name in ALLOWED_TABLES or is_cte):
             name = table.sql(dialect="postgres")
             raise Refused(f"table not allowed: {name}")
 
 
+def _visible_ctes(node: exp.Expression) -> set[str]:
+    """The WITH names that `node` can actually refer to, following Postgres scope rules."""
+    names: set[str] = set()
+    while parent := node.parent:
+        if isinstance(parent, exp.With):
+            # Inside one WITH entry: earlier entries are visible, and itself if RECURSIVE.
+            end = node.index + 1 if parent.args.get("recursive") else node.index
+            names.update(cte.alias for cte in parent.expressions[:end])
+            node = parent.parent  # Skip the query that owns this WITH; it is handled.
+            continue
+        if not isinstance(node, exp.With):
+            for child in parent.args.values():
+                if isinstance(child, exp.With):
+                    names.update(cte.alias for cte in child.expressions)
+        node = parent
+    return names
+
+
+def _check_types(query: exp.Expression) -> None:
+    # Casting to regclass, regrole and the like looks names up in the system catalogs.
+    for cast in query.find_all(exp.Cast):
+        name = cast.to.sql(dialect="postgres").lower().replace('"', "").split(".")[-1]
+        if name.startswith("reg"):
+            raise Refused(f"type not allowed: {name}")
+
+
 def _check_functions(query: exp.Expression) -> None:
+    if query.find(exp.CurrentVersion):
+        raise Refused("function not allowed: version")
     for function in query.find_all(exp.Anonymous):
         if function.name.lower() not in EXTRA_FUNCTIONS:
             raise Refused(f"function not allowed: {function.name}")

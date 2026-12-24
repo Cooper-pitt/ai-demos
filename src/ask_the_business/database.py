@@ -1,14 +1,20 @@
 """Everything that talks to Postgres."""
 
+import json
 import os
+import re
+import time
 from pathlib import Path
 from typing import Any
 
 import psycopg
+import sqlglot
+from sqlglot.tokens import TokenType
 
 ROLES = ("sales", "finance")
 DATABASE = "business"
 MAX_ROWS = 500
+MAX_BYTES = 200_000
 TIMEOUT_MS = 5000
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 
@@ -17,17 +23,56 @@ class UnsafeRole(Exception):
     """The connected role can do more than read."""
 
 
+class ResultTooLarge(Exception):
+    """The result is over MAX_BYTES."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            f"the result was too large (over {MAX_BYTES:,} bytes); "
+            "select fewer columns or rows, or total them"
+        )
+
+
 def password(user: str) -> str:
     """`user`'s password, from the environment or else .env. Compose uses the same order."""
     name = f"{user.upper()}_PASSWORD"
     if name in os.environ:
         return os.environ[name]
+    found = None
     if ENV_PATH.is_file():
         for line in ENV_PATH.read_text(encoding="utf-8-sig").splitlines():
-            key, _, value = line.partition("=")
-            if key.strip() == name:
-                return value.strip()
-    raise RuntimeError(f"{name} is not set; copy .env.example to .env and fill it in")
+            key, separator, value = line.partition("=")
+            if separator and key.strip() == name:
+                found = value  # As in Compose, the last line for a name wins.
+    if found is None:
+        raise RuntimeError(f"{name} is not set; copy .env.example to .env and fill it in")
+    return _env_value(name, found)
+
+
+def _env_value(name: str, raw: str) -> str:
+    """The text after `=` in .env, read the way Docker Compose reads it.
+
+    Compose also replaces $NAME outside single quotes. That is refused here, not copied.
+    """
+    raw = raw.strip()
+    if raw.startswith("'"):
+        match = re.fullmatch(r"'((?:\\'|[^'])*)'\s*(?:#.*)?", raw)
+        if match:
+            return match[1].replace("\\'", "'")
+    else:
+        if raw.startswith('"'):
+            match = re.fullmatch(r'"((?:\\.|[^"\\])*)"\s*(?:#.*)?', raw)
+            value = match[1] if match else None
+        else:
+            value = re.split(r"\s+#", raw)[0].rstrip()
+        if value is not None:
+            if re.search(r"(?<!\\)\$", value):
+                raise RuntimeError(f"{name} contains $; put the value in single quotes in .env")
+            if raw.startswith('"'):
+                escapes = {"n": "\n", "r": "\r", "t": "\t"}
+                value = re.sub(r'\\([nrt\\"$])', lambda m: escapes.get(m[1], m[1]), value)
+            return value
+    raise RuntimeError(f"{name} has an unmatched quote in .env")
 
 
 def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
@@ -46,19 +91,56 @@ def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
 
 
 def fetch(role: str, sql: str, database: str = DATABASE) -> dict[str, Any]:
-    """Run `sql` exactly as written and return at most MAX_ROWS rows."""
-    # A named (server-side) cursor reads only the rows asked for, so a huge result is
-    # never loaded in full. Postgres also accepts only queries in a cursor.
-    with connect(role, database) as connection, connection.cursor(name="ask") as cursor:
-        cursor.execute(sql)
-        rows = cursor.fetchmany(MAX_ROWS + 1)
-        columns = [column.name for column in cursor.description]
+    """Run `sql` and return at most MAX_ROWS rows and MAX_BYTES bytes."""
+    with connect(role, database) as connection:
+        _refuse_if_too_large(connection, sql)
+        # A named (server-side) cursor reads only the rows asked for, so a huge result is
+        # never loaded in full. Postgres also accepts only queries in a cursor.
+        with connection.cursor(name="ask") as cursor:
+            cursor.execute(sql)
+            columns = [column.name for column in cursor.description]
+            rows: list[list[Any]] = []
+            size = 0
+            deadline = time.monotonic() + TIMEOUT_MS / 1000
+            # One row at a time. The data may differ from what was measured, so count again.
+            while len(rows) <= MAX_ROWS:
+                # Each fetch is its own statement, so give it only the time that is left.
+                left = max(1, int((deadline - time.monotonic()) * 1000))
+                connection.execute(f"SET LOCAL statement_timeout = {left}")
+                if (row := cursor.fetchone()) is None:
+                    break
+                size += len(json.dumps(row, default=str).encode())
+                if size > MAX_BYTES:
+                    raise ResultTooLarge
+                rows.append(list(row))
     return {
         "columns": columns,
-        "rows": [list(row) for row in rows[:MAX_ROWS]],
+        "rows": rows[:MAX_ROWS],
         "row_count": min(len(rows), MAX_ROWS),
         "truncated": len(rows) > MAX_ROWS,
     }
+
+
+def _refuse_if_too_large(connection: psycopg.Connection, sql: str) -> None:
+    """Measure the result inside Postgres, so that a huge value is never sent here.
+
+    This runs the query once more than returning it does. No result data comes back.
+    """
+    tokens = sqlglot.tokenize(sql, dialect="postgres")
+    while tokens and tokens[-1].token_type == TokenType.SEMICOLON:
+        tokens.pop()
+    body = sql[: tokens[-1].end + 1] if tokens else sql
+    # One statement, so one timeout. It stops at the first row that passes the limit.
+    measure = (
+        "SELECT 1 FROM (SELECT sum(octet_length(ROW(_measured.*)::text)) "
+        "OVER (ROWS UNBOUNDED PRECEDING) AS total "
+        f"FROM (SELECT * FROM (\n{body}\n) AS _query LIMIT {MAX_ROWS + 1}) AS _measured"
+        f") AS _totals WHERE total > {MAX_BYTES} LIMIT 1"
+    )
+    with connection.cursor(name="measure") as cursor:
+        cursor.execute(measure)
+        if cursor.fetchone():
+            raise ResultTooLarge
 
 
 def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:

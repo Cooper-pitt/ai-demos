@@ -1,7 +1,13 @@
 """What Postgres enforces on its own, and whether every metric runs. No model."""
 
+import json
+import os
+import subprocess
+from pathlib import Path
+
 import psycopg
 import pytest
+from conftest import connect_as_admin
 
 from ask_the_business import database, guard
 from ask_the_business.server import load_metrics
@@ -58,14 +64,7 @@ def test_demo_roles_pass_the_startup_check(role):
 
 
 def test_startup_check_rejects_a_role_that_can_write():
-    admin = psycopg.connect(
-        host="127.0.0.1",
-        port=15434,
-        dbname="business",
-        user="postgres",
-        password=database.password("postgres"),
-    )
-    with admin, pytest.raises(database.UnsafeRole):
+    with connect_as_admin() as admin, pytest.raises(database.UnsafeRole):
         database.assert_read_only(admin)
 
 
@@ -105,3 +104,106 @@ def test_net_revenue_does_not_double_count_refunds():
         f"(SELECT l.order_line_id {completed})"
     )
     assert single_value(metric_sql("net_revenue")) == sold - refunded
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT repeat('x', 100000000)",  # one huge value
+        "SELECT repeat('x', 1000) FROM orders",  # many medium rows
+        "SELECT 1 AS _measured, repeat('x', 300000);  -- a name that could hide the rest",
+    ],
+)
+def test_result_size_limit(sql):
+    with pytest.raises(database.ResultTooLarge):
+        database.fetch("sales", sql)
+
+
+def test_size_limit_is_checked_again_while_reading(monkeypatch):
+    monkeypatch.setattr(database, "_refuse_if_too_large", lambda connection, sql: None)
+    with pytest.raises(database.ResultTooLarge):
+        database.fetch("sales", "SELECT repeat('x', 1000) FROM orders")
+
+
+@pytest.mark.parametrize("measured_first", [True, False], ids=["measuring", "reading"])
+def test_slow_rows_share_one_timeout(measured_first, monkeypatch):
+    """Each row is quick but all of them are not, so a limit per row would never trigger."""
+    if not measured_first:
+        monkeypatch.setattr(database, "_refuse_if_too_large", lambda connection, sql: None)
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        database.fetch("sales", "SELECT pg_sleep(0.1) FROM generate_series(1, 100)")
+
+
+@pytest.mark.parametrize(
+    "sql, row",
+    [
+        ("SELECT 'a;b';", ["a;b"]),
+        ("SELECT 1 AS n, 2 AS n ;; -- two columns, one name", [1, 2]),
+    ],
+)
+def test_measuring_does_not_change_what_is_accepted(sql, row):
+    assert database.fetch("sales", sql)["rows"] == [row]
+
+
+@pytest.mark.parametrize("role", database.ROLES)
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT lo_create(0)",
+        "SELECT lo_creat(-1)",
+        "SELECT lo_from_bytea(0, 'x')",
+        "SELECT lo_put(1, 0, 'x')",
+        "SELECT lo_unlink(1)",
+    ],
+)
+def test_large_objects_are_closed_without_the_guard(role, sql):
+    with database.connect(role) as connection:
+        connection.read_only = False
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(sql)
+        connection.rollback()
+
+
+ENV_VALUES = {
+    "plain": "abc123",
+    "double quotes": '"abc 123"',
+    "single quotes": "'abc # 123'",
+    "comment after": "abc123 # note",
+    "hash without a space": "abc#123",
+    "comment after quotes": '"abc" # note',
+    "escaped quote": '"a\\"b"',
+    "quote inside": 'ab"c',
+    "dollar in single quotes": "'a$b'",
+}
+
+
+@pytest.mark.parametrize("raw", ENV_VALUES.values(), ids=ENV_VALUES.keys())
+def test_env_file_is_read_the_way_compose_reads_it(raw, tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"POSTGRES_PASSWORD=x\nSALES_PASSWORD=first\nSALES_PASSWORD={raw}\nFINANCE_PASSWORD=x\n",
+        encoding="utf-8",
+    )
+    for user in ("postgres", "sales", "finance"):
+        monkeypatch.delenv(f"{user.upper()}_PASSWORD", raising=False)
+    monkeypatch.setattr(database, "ENV_PATH", env_file)
+    config = subprocess.run(
+        ["docker", "compose", "--env-file", str(env_file), "config", "--format", "json"],
+        cwd=Path(__file__).parents[1],
+        env=os.environ.copy(),
+        capture_output=True,
+        check=True,
+    )
+    environment = json.loads(config.stdout)["services"]["db"]["environment"]
+    # `config` writes a literal $ as $$.
+    assert database.password("sales") == environment["SALES_PASSWORD"].replace("$$", "$")
+
+
+@pytest.mark.parametrize("raw", ['"abc', "'abc", "a$b", '"a$b"'])
+def test_env_values_that_cannot_be_read_safely_are_refused(raw, tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"SALES_PASSWORD={raw}\n", encoding="utf-8")
+    monkeypatch.delenv("SALES_PASSWORD", raising=False)
+    monkeypatch.setattr(database, "ENV_PATH", env_file)
+    with pytest.raises(RuntimeError, match="SALES_PASSWORD"):
+        database.password("sales")

@@ -19,6 +19,16 @@ REFUSED = {
     "setting": "SET statement_timeout = 0",
     "system table": "SELECT * FROM pg_user",
     "system schema": "SELECT * FROM information_schema.tables",
+    "WITH name used outside its scope": "SELECT * FROM (WITH secret AS (SELECT 1) "
+    "SELECT * FROM secret) a, secret",
+    "WITH name used before it exists": "WITH a AS (SELECT * FROM secret), "
+    "secret AS (SELECT 1) SELECT * FROM a",
+    "WITH name used by itself": "WITH secret AS (SELECT * FROM secret) SELECT * FROM secret",
+    "server version": "SELECT version()",
+    "system table lookup": "SELECT 'pg_authid'::regclass",
+    "role lookup": "SELECT CAST('finance' AS regrole)",
+    "qualified lookup type": "SELECT 'now'::pg_catalog.regproc",
+    "array of lookups": "SELECT '{orders}'::regclass[]",
     "CTE hiding a system table": "WITH pg_user AS (SELECT * FROM pg_user) SELECT * FROM pg_user",
     "quoted name": 'SELECT * FROM "Orders"',
     "table function": "SELECT * FROM generate_series(1, 1000000000)",
@@ -37,6 +47,11 @@ ALLOWED = {
     "schema and capitals": "SELECT * FROM public.Orders",
     "CTE": "WITH m AS (SELECT order_date FROM orders) SELECT count(*) FROM m",
     "union": "SELECT name FROM products UNION SELECT name FROM customers",
+    "WITH using an earlier name": "WITH a AS (SELECT 1), b AS (SELECT * FROM a) SELECT * FROM b",
+    "WITH name in a subquery": "WITH a AS (SELECT 1) SELECT * FROM (SELECT * FROM a) s",
+    "recursive WITH": "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r "
+    "WHERE n < 3) SELECT * FROM r",
+    "WITH over a union": "WITH a AS (SELECT 1) SELECT * FROM a UNION SELECT * FROM a",
     "subquery": "SELECT name FROM customers WHERE customer_id NOT IN "
     "(SELECT customer_id FROM orders)",
     "date and window functions": "SELECT to_char(order_date, 'YYYY-MM'), "

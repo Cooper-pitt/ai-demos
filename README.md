@@ -20,6 +20,9 @@ python -m venv .venv
 
 Pick one role. `sales` cannot see product costs; `finance` can.
 
+**These roles are safe only through the tool.** Anyone who can read `.env` can connect to
+the database directly, including as its administrator, and bypass them.
+
 ```powershell
 claude mcp add business-sales '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role sales
 claude mcp add business-finance '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role finance
@@ -68,9 +71,11 @@ changing the wording.
 ## How a query is checked
 
 1. `guard.check` parses the SQL and refuses anything but one `SELECT` over the six tables,
-   using recognised functions.
+   using recognised functions. `version()` and casts that look up system names are refused.
 2. Postgres runs it as a role that has only `SELECT`, in a read-only transaction, with a
-   5 second timeout. At most 500 rows are returned.
+   5 second timeout. At most 500 rows are returned, and a result over 200,000 bytes is
+   refused. To measure that size first, the query runs twice, each
+   time with its own timeout.
 
 Every call is written to `logs/tool_calls.jsonl`. If it cannot be written, no data is returned.
 
@@ -85,8 +90,9 @@ Every call is written to `logs/tool_calls.jsonl`. If it cannot be written, no da
 
 ## Limits
 
-- The role limits apply to the MCP tools. A client that also has a shell, such as Claude
-  Code, can read the passwords in `.env` and connect directly.
+- The roles are safe only through the tool. Anyone who can read `.env`, including a client
+  with a shell such as Claude Code, can bypass them.
+- Connected directly, a role can still lift its own timeout and change its own password.
 - This setup is for made-up data on one computer. Do not reuse it for real data.
 - A call with missing or wrongly typed arguments is rejected by the MCP library before it
   reaches the log.

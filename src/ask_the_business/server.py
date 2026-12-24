@@ -95,12 +95,13 @@ def create_server(
         or column names. Show the returned SQL only when the user asks for it or asks how the
         answer was worked out. If a query is refused because of access, or the data cannot
         answer the question, say "I can't answer that from this data" and who or what could
-        help. At most 500 rows are returned; "truncated" is true if there were more.
+        help. At most 500 rows are returned; "truncated" is true if there were more. A result
+        over 200,000 bytes is refused, so select only what you need.
         """
         try:
             guard.check(sql)
             result = database.fetch(role, sql, database_name)
-        except (guard.Refused, psycopg.Error) as error:
+        except (guard.Refused, database.ResultTooLarge, psycopg.Error) as error:
             reason = _reason(error)
             log("run_query", sql, reason)
             raise ToolError(f"Refused: {reason}") from error
@@ -113,7 +114,12 @@ def create_server(
 def _reason(error: Exception) -> str:
     """A short message the model can act on, for example to fix a column name."""
     if isinstance(error, psycopg.Error):
-        return error.diag.message_primary or "the database is not available"
+        if error.diag.message_primary:
+            return error.diag.message_primary
+        # Raised here, not by Postgres, when Python cannot hold a value it was sent.
+        if isinstance(error, psycopg.DataError):
+            return f"the result has a value that cannot be returned: {error}"
+        return "the database is not available"
     return str(error)
 
 
