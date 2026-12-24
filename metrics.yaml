@@ -1,0 +1,86 @@
+# The agreed meaning of each business number.
+# A query is: SELECT <sql> <from>, plus any extra filters with AND.
+# Periods are always filtered on o.order_date.
+
+# Shared FROM clauses, reused below with YAML anchors.
+shared:
+  # One row per line sold in a completed order. Refunds are added up per line before
+  # joining, so a line with two refunds is not counted twice.
+  sales_lines: &sales_lines |-
+    FROM orders o
+    JOIN order_lines l USING (order_id)
+    JOIN products p USING (product_id)
+    LEFT JOIN (SELECT order_line_id, SUM(amount) AS refunded
+               FROM refunds GROUP BY order_line_id) r USING (order_line_id)
+    WHERE o.status = 'completed'
+  low_stock: &low_stock |-
+    FROM inventory i
+    JOIN products p USING (product_id)
+    WHERE i.on_hand <= i.reorder_point
+
+metrics:
+  - name: gross_revenue
+    meaning: Sales at the price charged, before discounts and refunds.
+    sql: SUM(l.quantity * l.unit_price)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders.
+
+  - name: net_revenue
+    meaning: >-
+      Sales after discounts and refunds. The discount is the total for the line.
+      A refund counts against the order's date, not the refund date.
+    sql: SUM(l.quantity * l.unit_price - l.discount - COALESCE(r.refunded, 0))
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders.
+
+  - name: order_count
+    meaning: Number of completed orders.
+    sql: COUNT(DISTINCT o.order_id)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders.
+
+  - name: average_order_value
+    meaning: Sales per completed order, after discounts and before refunds.
+    sql: SUM(l.quantity * l.unit_price - l.discount) / NULLIF(COUNT(DISTINCT o.order_id), 0)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders. Refunds are not subtracted.
+
+  - name: refund_rate
+    meaning: Share of completed orders with at least one refund, from 0 to 1.
+    sql: >-
+      COUNT(DISTINCT o.order_id) FILTER (WHERE r.refunded > 0)::numeric
+      / NULLIF(COUNT(DISTINCT o.order_id), 0)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders.
+
+  - name: gross_margin
+    meaning: >-
+      (Net revenue - product cost) / net revenue, from 0 to 1. Product cost is
+      quantity x unit cost, including items later refunded.
+    sql: >-
+      (SUM(l.quantity * l.unit_price - l.discount - COALESCE(r.refunded, 0))
+      - SUM(l.quantity * p.unit_cost))
+      / NULLIF(SUM(l.quantity * l.unit_price - l.discount - COALESCE(r.refunded, 0)), 0)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders.
+    requires_role: finance
+
+  - name: active_customers
+    meaning: Customers with at least one completed order in the period asked about.
+    sql: COUNT(DISTINCT o.customer_id)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    excludes: Cancelled orders, so a customer with only cancelled orders is not active.
+
+  - name: low_stock
+    meaning: Products at or below their reorder point. Current stock, with no history.
+    sql: p.name, i.on_hand, i.reorder_point
+    from: *low_stock
+    tables: [inventory, products]
+    excludes: Products above their reorder point.

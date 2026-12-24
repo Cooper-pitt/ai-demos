@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=70.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ask-the-business"
+version = "0.1.0"
+description = "Ask questions about a made-up supplement company through a read-only MCP server."
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.4,<3",
+    "psycopg[binary]>=3.3,<4",
+    "pyyaml>=6,<7",
+    "sqlglot>=30,<31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9,<10", "ruff>=0.17,<1"]
+
+[project.scripts]
+ask-the-business = "ask_the_business.server:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+# db/generate_data.py is kept exactly as supplied.
+extend-exclude = ["db"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
