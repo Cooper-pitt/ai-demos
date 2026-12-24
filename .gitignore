@@ -1,10 +1,18 @@
+# Applies to every demo folder.
+.env
 .venv/
+venv/
 __pycache__/
 *.egg-info/
+build/
+dist/
 .pytest_cache/
 .ruff_cache/
 logs/
-.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 .claude/
 briefings/
 answer_key*
