@@ -89,6 +89,14 @@ Windows PowerShell. Port 15434 must be free.
    .venv\Scripts\python -m pip install -e ".[dev]"
    ```
 
+   If this fails with `CERTIFICATE_VERIFY_FAILED`, which antivirus or a proxy that inspects
+   traffic can cause, update pip so that it uses the Windows certificate store, then run the
+   install line again:
+
+   ```powershell
+   .venv\Scripts\python -m pip install --use-feature=truststore --upgrade pip
+   ```
+
 5. Check that it works. Every test should pass.
 
    ```powershell
