@@ -19,8 +19,7 @@ may see. All data is made up. It runs on one computer.
 
 ## Screenshot
 
-<!-- SCREENSHOT: replace the next line with ![A question and its answer](screenshot.png) -->
-**[ Screenshot to be added here ]**
+![Asked whether an order for 60 Detox Kits can be filled, the assistant says no: 40 are available, 200 are on quality hold, and it cites the company rules and shows the SQL.](screenshot.png)
 
 ## How it works
 
