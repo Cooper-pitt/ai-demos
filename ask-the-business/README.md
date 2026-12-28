@@ -47,15 +47,38 @@ Then start `claude` in this folder and ask: *What was net revenue by month in 20
 | Style | When you get it | Example question |
 |---|---|---|
 | Plain (default) | Any business question | *What were sales in October 2026?* |
-| Technical | You ask for the SQL or how it was worked out | *Show me the SQL.* |
+| Technical | You ask how it was worked out | *How did you work that out?* |
 
-A plain answer gives the figure in everyday words, what was counted and any limit, with no
-SQL, table names or column names. A technical answer adds the metric, its definition, the
-exact SQL and the tables. Unless you say otherwise, "sales" and "best" mean net revenue.
+Every answer gives the figure in everyday words, what was counted and what it leaves out,
+then ends with the SQL that ran. A technical answer adds the metric, its definition and the
+tables. Answers should not claim a cause, promise savings, or say to drop a customer group or
+product. Unless you say otherwise, "sales" and "best" mean net revenue.
 
-These styles are instructions to the model in `server.py`. Code does not enforce them, and
-Claude Code may still show the query in its tool-call panel. Reconnect the server after
-changing the wording.
+These are instructions to the model in `server.py`. Code does not enforce them. Reconnect the
+server after changing the wording.
+
+## Business value measures
+
+| Measure | Roles |
+|---|---|
+| Gross profit, slow stock value, blocked stock value | `finance` only |
+| Days of stock | all |
+
+Definitions and limits are in `metrics.yaml`, where the 90 day sales window and the 180 day
+slow stock threshold are settings.
+
+## Usage log
+
+Every tool call is written to `logs/tool_calls.jsonl` with the role, the SQL, whether it was
+answered or refused, the time taken, the rows and the size of the result. If it cannot be
+written, no data is returned. Summarize it, including repeated queries, with:
+
+```powershell
+.venv\Scripts\python -m ask_the_business.usage
+```
+
+Time is measured inside the server. Size is that of the result as JSON, not the bytes sent to
+the client. Model token costs are not known to the server and are not estimated.
 
 ## Layout
 
@@ -73,7 +96,8 @@ changing the wording.
 │   ├── server.py            The three MCP tools
 │   ├── guard.py             SQL checks
 │   ├── database.py          Connections, row limit, timeout, startup check
-│   └── audit.py             Tool-call log
+│   ├── audit.py             Tool-call log
+│   └── usage.py             Summary of the log
 └── tests/                   No model calls
 ```
 
@@ -85,8 +109,6 @@ changing the wording.
    5 second timeout. At most 500 rows are returned, and a result over 200,000 bytes is
    refused. To measure that size first, the query runs twice, each
    time with its own timeout.
-
-Every call is written to `logs/tool_calls.jsonl`. If it cannot be written, no data is returned.
 
 ## Commands
 

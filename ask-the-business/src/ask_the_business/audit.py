@@ -5,7 +5,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 
-def record(path: Path, *, role: str, tool: str, sql: str | None, reason: str | None) -> None:
+def record(
+    path: Path,
+    *,
+    role: str,
+    tool: str,
+    sql: str | None,
+    reason: str | None,
+    duration_ms: float,
+    rows: int | None,
+    result_bytes: int | None,
+) -> None:
     """Append one call. A `reason` means the call was refused or failed.
 
     Errors are not caught: if the call cannot be logged, no data is returned.
@@ -17,6 +27,9 @@ def record(path: Path, *, role: str, tool: str, sql: str | None, reason: str | N
         "sql": sql,
         "allowed": reason is None,
         "reason": reason,
+        "duration_ms": duration_ms,
+        "rows": rows,
+        "result_bytes": result_bytes,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as log:

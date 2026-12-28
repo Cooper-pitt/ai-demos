@@ -5,6 +5,11 @@
 # order_count and active_customers join refunds without using it. Postgres drops that join,
 # so operations can run them without being able to read refunds.
 
+# Each setting replaces {its_name} below, so a threshold is changed in one place.
+settings:
+  sales_window_days: 90
+  slow_stock_days: 180
+
 # Shared FROM clauses, reused below with YAML anchors.
 shared:
   # One row per line sold in a completed order. Refunds are added up per line before
@@ -29,6 +34,20 @@ shared:
     FROM inventory_lots l
     JOIN products p USING (product_id)
     WHERE l.qa_status IN ('quality_hold', 'testing')
+  # Shared by days_of_stock and slow_stock_value, so both always count sales the same way.
+  # It reads no price, so every role can run it.
+  stock_and_recent_sales: &stock_and_recent_sales |-
+    FROM inventory i
+    JOIN products p USING (product_id)
+    LEFT JOIN (
+      SELECT l.product_id, SUM(l.quantity) AS units
+      FROM orders o
+      JOIN order_lines l USING (order_id)
+      WHERE o.status = 'completed'
+        AND o.order_date > (SELECT MAX(order_date) FROM orders) - {sales_window_days}
+      GROUP BY l.product_id
+    ) s USING (product_id)
+    WHERE TRUE
 
 metrics:
   - name: gross_revenue
@@ -121,3 +140,60 @@ metrics:
     tables: [inventory_lots, products]
     requires_role: [finance, operations]
     excludes: Released units. Does not say why a lot is held or when it may be released.
+
+  - name: gross_profit
+    meaning: >-
+      Net revenue minus product cost, in money. Product cost is quantity x unit cost,
+      including items later refunded. Same order and refund rules as gross_margin.
+    sql: >-
+      SUM(l.quantity * l.unit_price - l.discount - COALESCE(r.refunded, 0))
+      - SUM(l.quantity * p.unit_cost)
+    from: *sales_lines
+    tables: [orders, order_lines, products, refunds]
+    requires_role: [finance]
+    excludes: >-
+      Cancelled orders. Shipping, wages and overheads are not subtracted, so this is not
+      net profit.
+
+  - name: days_of_stock
+    meaning: >-
+      For each product, units on hand divided by average daily units sold on completed
+      orders over the last {sales_window_days} days of data, counted back from the latest
+      order date. Empty when nothing sold in that time.
+    sql: >-
+      p.name, i.on_hand, COALESCE(s.units, 0) AS units_sold,
+      ROUND(i.on_hand * {sales_window_days}::numeric / s.units, 1) AS days_of_stock
+    from: *stock_and_recent_sales
+    tables: [inventory, products, orders, order_lines]
+    excludes: >-
+      Not a forecast: it assumes nothing about future demand, seasons or deliveries.
+      Cancelled orders, blocked stock and refunds (units are not reduced for them).
+
+  - name: slow_stock_value
+    meaning: >-
+      Units on hand x unit cost, for products with more than {slow_stock_days} days of stock
+      or no sales in the last {sales_window_days} days of data.
+    sql: >-
+      COALESCE(SUM(i.on_hand * p.unit_cost) FILTER (WHERE s.units IS NULL
+      OR i.on_hand * {sales_window_days} > {slow_stock_days} * s.units), 0)
+    from: *stock_and_recent_sales
+    tables: [inventory, products, orders, order_lines]
+    requires_role: [finance]
+    excludes: >-
+      Blocked stock. Counts all units of a slow product, not only those beyond
+      {slow_stock_days} days. It is money tied up at cost, not a loss or a saving, and a
+      new or seasonal product can appear here.
+
+  - name: blocked_stock_value
+    meaning: >-
+      Units in quality_hold or testing, valued two ways: at list price and at cost. Report
+      them as two separate numbers.
+    sql: >-
+      SUM(l.quantity * p.list_price) AS at_list_price,
+      SUM(l.quantity * p.unit_cost) AS at_cost
+    from: *blocked_lots
+    tables: [inventory_lots, products]
+    requires_role: [finance]
+    excludes: >-
+      Released stock. The list price figure is possible sales, not profit: it ignores
+      discounts, lower practitioner prices and units that may never be released.
