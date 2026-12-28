@@ -1,4 +1,4 @@
-"""Summarizes the tool-call log: python -m ask_the_business.usage
+"""Summarizes the tool-call log that server.py writes: python -m ask_the_business.usage
 
 It reports what was measured. Model token costs are not in the log, so none are shown.
 """
@@ -32,6 +32,7 @@ def _total(entries: list[dict[str, Any]], field: str) -> int | str:
 
 
 def summarize(lines: list[str]) -> str:
+    """Return a text report of the log lines. Unreadable lines are counted and skipped."""
     entries: list[dict[str, Any]] = []
     unreadable = 0
     for line in lines:
@@ -95,6 +96,7 @@ def summarize(lines: list[str]) -> str:
 
 
 def main() -> None:
+    """Print the report for the log file, or say that there is none yet."""
     parser = argparse.ArgumentParser(description="Summarize the tool-call log.")
     parser.add_argument("--log", type=Path, default=LOG_PATH)
     path = parser.parse_args().log

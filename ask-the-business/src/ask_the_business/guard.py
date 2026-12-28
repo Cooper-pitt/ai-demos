@@ -1,13 +1,14 @@
-"""Checks a query before it reaches the database.
+"""Checks the model's SQL before run_query sends it to the database.
 
-This is the first of two layers. The second is Postgres itself: the server connects
-with a role that can only read, inside a read-only transaction.
+This is the first of two layers. The second is Postgres: a role that can only read,
+inside a read-only transaction.
 """
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
+# A list of what is allowed, so that anything new is refused until someone adds it.
 ALLOWED_TABLES = frozenset(
     {"customers", "products", "orders", "order_lines", "refunds", "inventory", "inventory_lots"}
 )
@@ -23,7 +24,12 @@ class Refused(Exception):
 
 
 def check(sql: str) -> None:
-    """Raise Refused unless `sql` is one SELECT over the allowed tables."""
+    """Return None if `sql` is one SELECT over the allowed tables. Otherwise raise Refused.
+
+    It also refuses unrecognised functions, casts to reg* types and SQL that cannot be read.
+    """
+    # The SQL is parsed, not matched as text, so comments, quoting and nesting cannot hide
+    # what a query does.
     try:
         parsed = sqlglot.parse(sql, dialect="postgres")
     except (sqlglot.errors.SqlglotError, RecursionError) as error:

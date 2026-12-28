@@ -9,9 +9,9 @@ checking the stock count, whether any units are on quality hold, and the rule fo
 releasing them. That's three places to look, and often a wait for someone who knows
 where.
 
-People in sales, operations and finance have everyday questions about revenue, stock and
-company rules. Answering them usually means knowing SQL or asking someone who does, and not
-everyone should see the same data: costs, margins and customer records are not for all.
+People in sales, operations and finance have everyday questions like this about revenue,
+stock and company rules. And not everyone should see the same data: costs, margins and
+customer records are not for all.
 
 Ask the Business lets someone ask in plain English. Claude answers from a Postgres database
 and a few company documents, through a read-only tool that only shows what the person's role
@@ -59,7 +59,7 @@ flowchart LR
 Answers are meant to give the figure in everyday words, say what was counted and left out,
 cite any document by file and heading, and end with the SQL that ran. Unless you say
 otherwise, "sales" and "best" mean net revenue. These are instructions to the model in
-`server.py`. Code does not enforce them.
+`server.py`.
 
 ## How to run it
 
@@ -117,8 +117,7 @@ Windows PowerShell. Port 15434 must be free.
    claude mcp add business-finance '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role finance
    ```
 
-7. Start `claude` in this folder, allow the tool when asked, and try
-   *What was net revenue by month in 2026?*
+7. Start `claude` in this folder, allow the tool when asked, and try a question below.
 
 Connect only one role at a time, or the model can use any of them. To switch, run
 `claude mcp remove business-finance` and add another.
@@ -136,6 +135,19 @@ database directly, including as its administrator. Claude Code has a shell, so i
 
 Passwords are set only when the database is first created. After changing one in `.env`,
 delete the database and load it again.
+
+## Questions to try
+
+Connect the role in the first column before asking.
+
+| Role | Question | What to expect |
+|---|---|---|
+| `sales` | What was net revenue for July through September 2026? | $235,124.06 |
+| `sales` | How much profit do we make on each Detox Kit? | Refused: no access to costs |
+| `operations` | A clinic wants 100 Ginger Drops this week. What can we tell them? | 29 can ship. 150 are in testing, with no date |
+| `operations` | How much did we refund in November 2026? | Refused: no access to refunds |
+| `finance` | Are any product categories below our margin limit in 2026? | Kids, at 48.3% |
+| `finance` | How much will we sell in January 2027? | Refused: it doesn't forecast |
 
 ## What's tested
 
@@ -176,11 +188,9 @@ Limits of these results:
 
 - 12 questions on a small, tidy, made-up dataset. This is not evidence of accuracy on real
   business data.
-- One grader. The instructions that shape answers guide the model but don't guarantee its
-  behavior.
+- One grader.
 - Document search used on its own, without letting the model choose from a list of sections,
-  missed all 10 loosely worded questions in an earlier test. The list approach suits a handful
-  of documents, not hundreds.
+  missed all 10 loosely worded questions in an earlier test.
 
 The questions, expected answers and the smaller model's mistakes are in
 [EVALUATION.md](EVALUATION.md). The design and its trade-offs are in [DESIGN.md](DESIGN.md).

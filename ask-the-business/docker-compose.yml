@@ -1,3 +1,5 @@
+# The local Postgres that the server and the tests connect to. On first start it loads
+# the data, the roles and the documents from db/ and docs/company/.
 name: ask-the-business
 
 services:

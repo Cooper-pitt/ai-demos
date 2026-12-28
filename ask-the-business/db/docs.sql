@@ -1,5 +1,5 @@
--- Loads docs/company/*.md, split at "## " headings, for full-text search. Runs after
--- roles.sql. Safe to run again after a document changes.
+-- Loads docs/company/*.md, split at "## " headings, and sets who can read each section.
+-- Runs after roles.sql. Safe to run again after a document changes.
 
 DROP SCHEMA IF EXISTS docs CASCADE;
 -- A schema of their own: run_query and describe_tables only reach the public schema.
@@ -24,7 +24,8 @@ CREATE TABLE docs.sections (
 );
 -- No search index: there are a few rows, and an index would be upkeep for no gain.
 
--- Row-level security: a role sees only the sections that name it.
+-- Row-level security: a role sees only the sections that name it. The database filters,
+-- so listing, opening, searching and direct SQL all follow the same rule.
 ALTER TABLE docs.sections ENABLE ROW LEVEL SECURITY;
 CREATE POLICY allowed_role ON docs.sections FOR SELECT TO sales, finance, operations
     USING (current_user = ANY (allowed_roles));

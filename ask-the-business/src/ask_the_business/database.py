@@ -1,4 +1,7 @@
-"""Everything that talks to Postgres."""
+"""Everything that talks to Postgres: logins, limits, documents and the start-up check.
+
+server.py calls these, always for the one role it was started with.
+"""
 
 import json
 import os
@@ -13,9 +16,12 @@ from sqlglot.tokens import TokenType
 
 ROLES = ("sales", "finance", "operations")
 DATABASE = "business"
+# Limits on one request, so that one query cannot tie up the database, fill this
+# program's memory or flood the model with text.
 MAX_ROWS = 500
 MAX_BYTES = 200_000
 TIMEOUT_MS = 5000
+# A search returns a few short sections, not the whole library.
 MAX_PASSAGES = 3
 MAX_QUESTION = 500
 # Words that say a question is about a document, not what it is about.
@@ -38,7 +44,10 @@ class ResultTooLarge(Exception):
 
 
 def password(user: str) -> str:
-    """`user`'s password, from the environment or else .env. Compose uses the same order."""
+    """Return `user`'s password, from the environment or else .env, as Compose does.
+
+    Raises RuntimeError if it is not set or its .env line cannot be read safely.
+    """
     name = f"{user.upper()}_PASSWORD"
     if name in os.environ:
         return os.environ[name]
@@ -80,7 +89,11 @@ def _env_value(name: str, raw: str) -> str:
 
 
 def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
-    """A read-only connection as `role`, with a statement timeout."""
+    """Return a read-only connection as `role`, with a statement timeout.
+
+    Fails if the password is missing or wrong, or the database cannot be reached.
+    """
+    # Each role has its own login, so Postgres applies that role's grants whatever the SQL.
     connection = psycopg.connect(
         host="127.0.0.1",
         port=15434,
@@ -95,7 +108,11 @@ def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
 
 
 def fetch(role: str, sql: str, database: str = DATABASE) -> dict[str, Any]:
-    """Run `sql` and return at most MAX_ROWS rows and MAX_BYTES bytes."""
+    """Run `sql` and return columns, rows, row_count and truncated.
+
+    Rows past MAX_ROWS are dropped. Raises ResultTooLarge over MAX_BYTES, and a psycopg
+    error if Postgres refuses the query or it runs too long.
+    """
     with connect(role, database) as connection:
         _refuse_if_too_large(connection, sql)
         # A named (server-side) cursor reads only the rows asked for, so a huge result is
@@ -107,6 +124,7 @@ def fetch(role: str, sql: str, database: str = DATABASE) -> dict[str, Any]:
             size = 0
             deadline = time.monotonic() + TIMEOUT_MS / 1000
             # One row at a time. The data may differ from what was measured, so count again.
+            # The loop reads one row past the limit, to know whether there were more.
             while len(rows) <= MAX_ROWS:
                 # Each fetch is its own statement, so give it only the time that is left.
                 left = max(1, int((deadline - time.monotonic()) * 1000))
@@ -128,12 +146,14 @@ def fetch(role: str, sql: str, database: str = DATABASE) -> dict[str, Any]:
 def _refuse_if_too_large(connection: psycopg.Connection, sql: str) -> None:
     """Measure the result inside Postgres, so that a huge value is never sent here.
 
-    This runs the query once more than returning it does. No result data comes back.
+    The query therefore runs twice: once here, once to return it. That costs time, but a
+    size check made after fetching would already hold the huge value in memory.
     """
     tokens = sqlglot.tokenize(sql, dialect="postgres")
     while tokens and tokens[-1].token_type == TokenType.SEMICOLON:
         tokens.pop()
     body = sql[: tokens[-1].end + 1] if tokens else sql
+    # The new lines around the query stop a trailing -- comment from swallowing the wrapper.
     # One statement, so one timeout. It stops at the first row that passes the limit.
     measure = (
         "SELECT 1 FROM (SELECT sum(octet_length(ROW(_measured.*)::text)) "
@@ -148,11 +168,12 @@ def _refuse_if_too_large(connection: psycopg.Connection, sql: str) -> None:
 
 
 def search(role: str, question: str, database: str = DATABASE) -> list[dict[str, str]]:
-    """The document sections that match `question`, best first, at most MAX_PASSAGES.
+    """Return the sections that match `question`, best first, at most MAX_PASSAGES.
 
     A section must share two different words with the question (one, if the question has only
     one), so a single chance word is not reported as a match. Words are compared by their
-    English stem. Row-level security decides which sections `role` can see.
+    English stem. Returns an empty list if none match. Row-level security decides which
+    sections `role` can see.
     """
     query = """
         WITH words AS (
@@ -184,7 +205,12 @@ def search(role: str, question: str, database: str = DATABASE) -> list[dict[str,
 
 
 def list_sections(role: str, database: str = DATABASE) -> list[dict[str, str]]:
-    """Every document section `role` can see, without its text."""
+    """Return file, heading and summary of every section `role` can see.
+
+    Hidden sections are left out by Postgres, not refused.
+    """
+    # The list lets the model choose by meaning, which word search cannot. The text is
+    # left out so that a section must be opened before it is quoted.
     query = """
         SELECT file_name, heading, summary FROM docs.sections ORDER BY file_name, section_no
     """
@@ -196,7 +222,10 @@ def list_sections(role: str, database: str = DATABASE) -> list[dict[str, str]]:
 
 
 def open_section(role: str, file: str, heading: str, database: str = DATABASE) -> list[dict]:
-    """The named section, or nothing. A hidden section and a missing one look the same."""
+    """Return the named section in a list, or an empty list.
+
+    A hidden section and a missing one look the same, so a role cannot learn what exists.
+    """
     query = """
         SELECT file_name, heading, passage FROM docs.sections
         WHERE file_name = %s AND heading = %s
@@ -209,7 +238,8 @@ def open_section(role: str, file: str, heading: str, database: str = DATABASE) -
 
 
 def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
-    """Table and column names. Postgres lists only the columns this role can read."""
+    """Return each table's columns with their types, only those `role` can read."""
+    # information_schema already filters by grants, so there is no second list to maintain.
     query = """
         SELECT table_name, column_name || ' ' || data_type
         FROM information_schema.columns
@@ -224,7 +254,10 @@ def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
 
 
 def assert_read_only(connection: psycopg.Connection) -> None:
-    """Raise UnsafeRole if the connected role is a superuser or can write to any table."""
+    """Return None for a safe role. Raise UnsafeRole if it is a superuser, can create in
+    the public schema or can write to any table.
+    """
+    # The read-only setting can be switched off by the session; missing grants cannot.
     query = """
         SELECT
             (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)

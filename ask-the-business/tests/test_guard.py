@@ -61,11 +61,11 @@ ALLOWED = {
 
 
 @pytest.mark.parametrize("sql", REFUSED.values(), ids=REFUSED.keys())
-def test_refused(sql):
+def test_the_guard_refuses_anything_but_a_safe_select(sql):
     with pytest.raises(guard.Refused):
         guard.check(sql)
 
 
 @pytest.mark.parametrize("sql", ALLOWED.values(), ids=ALLOWED.keys())
-def test_allowed(sql):
+def test_the_guard_allows_ordinary_selects(sql):
     guard.check(sql)

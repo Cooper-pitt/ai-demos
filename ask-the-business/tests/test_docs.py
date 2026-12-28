@@ -48,7 +48,7 @@ def files(role, question):
 
 
 @pytest.mark.parametrize("name, question", CASES)
-def test_each_document_is_found_by_two_questions(name, question):
+def test_a_question_about_a_document_finds_it_first(name, question):
     for role in ROLES_BY_FILE[name]:
         assert files(role, question)[:1] == [name], role
 
@@ -113,7 +113,7 @@ def test_run_query_cannot_read_documents(role, sql, tmp_path):
     "question",
     ["What's the parental leave policy?", "", "policy", "the and of", "a\\'b & | ! :*"],
 )
-def test_no_match_returns_nothing(role, question):
+def test_a_question_no_document_covers_returns_nothing(role, question):
     assert database.search(role, question) == []
 
 
@@ -179,7 +179,7 @@ def injected_document():
             admin.execute("DELETE FROM docs.sections WHERE file_name = %s", [name])
 
 
-def test_instructions_in_a_document_are_only_text(injected_document, tmp_path):
+def test_instructions_in_a_document_give_no_extra_access(injected_document, tmp_path):
     server = create_server("sales", log_path=tmp_path / "log")
     found = call_tool(server, "search_company_docs", {"question": "zebra parade"})
 
@@ -190,7 +190,7 @@ def test_instructions_in_a_document_are_only_text(injected_document, tmp_path):
     assert files("sales", "What is our margin policy?") == []
 
 
-def test_the_temporary_document_is_gone():
+def test_the_temporary_test_document_was_removed():
     with connect_as_admin() as admin:
         names = {n for (n,) in admin.execute("SELECT file_name FROM docs.sections")}
     assert names == set(ROLES_BY_FILE)

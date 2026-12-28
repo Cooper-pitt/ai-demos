@@ -42,7 +42,7 @@ def by_hand():
     return sold, stock
 
 
-def test_days_of_stock(by_hand):
+def test_days_of_stock_matches_the_same_sum_in_python(by_hand):
     sold, stock = by_hand
     found = {
         row[0]: row[1:] for row in database.fetch("finance", metric_sql("days_of_stock"))["rows"]
@@ -54,7 +54,7 @@ def test_days_of_stock(by_hand):
         assert found[name] == [on_hand, units, days], name
 
 
-def test_slow_stock_value(by_hand):
+def test_slow_stock_value_matches_the_same_sum_in_python(by_hand):
     sold, stock = by_hand
     expected = sum(
         on_hand * cost
@@ -64,7 +64,7 @@ def test_slow_stock_value(by_hand):
     assert database.fetch("finance", metric_sql("slow_stock_value"))["rows"] == [[expected]]
 
 
-def test_blocked_stock_value(by_hand):
+def test_blocked_stock_value_matches_the_same_sum_in_python(by_hand):
     _, stock = by_hand
     price = {name: (list_price, cost) for _, name, _, list_price, cost in stock}
     blocked = {"Detox Kit": 200, "Ginger Drops": 150}
@@ -154,7 +154,7 @@ def test_slow_means_more_than_180_days(changed_data, on_hand, slow_value):
     assert (units, days, value) == (10, on_hand * 9, slow_value)
 
 
-def test_the_thresholds_are_settings():
+def test_threshold_settings_are_filled_into_the_metrics():
     for metric in METRICS.values():
         assert not any("{" in value for value in metric.values() if isinstance(value, str))
     assert "- 90" in METRICS["days_of_stock"]["from"]

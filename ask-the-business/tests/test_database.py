@@ -68,13 +68,13 @@ def test_startup_check_rejects_a_role_that_can_write():
         database.assert_read_only(admin)
 
 
-def test_row_limit():
+def test_a_result_is_cut_at_the_row_limit_and_says_so():
     result = database.fetch("sales", "SELECT order_id FROM orders")
     assert result["row_count"] == len(result["rows"]) == database.MAX_ROWS
     assert result["truncated"]
 
 
-def test_statement_timeout():
+def test_a_slow_query_is_cancelled_by_the_timeout():
     with pytest.raises(psycopg.errors.QueryCanceled):
         database.fetch("sales", "SELECT pg_sleep(30)")
 
@@ -129,12 +129,13 @@ def test_net_revenue_does_not_double_count_refunds():
         "SELECT 1 AS _measured, repeat('x', 300000);  -- a name that could hide the rest",
     ],
 )
-def test_result_size_limit(sql):
+def test_an_oversized_result_is_refused(sql):
     with pytest.raises(database.ResultTooLarge):
         database.fetch("sales", sql)
 
 
 def test_size_limit_is_checked_again_while_reading(monkeypatch):
+    # The first measurement is switched off, as if the data had grown after it.
     monkeypatch.setattr(database, "_refuse_if_too_large", lambda connection, sql: None)
     with pytest.raises(database.ResultTooLarge):
         database.fetch("sales", "SELECT repeat('x', 1000) FROM orders")
@@ -171,7 +172,7 @@ def test_measuring_does_not_change_what_is_accepted(sql, row):
         "SELECT lo_unlink(1)",
     ],
 )
-def test_large_objects_are_closed_without_the_guard(role, sql):
+def test_the_database_alone_refuses_large_object_functions(role, sql):
     with database.connect(role) as connection:
         connection.read_only = False
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -195,6 +196,7 @@ ENV_VALUES = {
 @pytest.mark.parametrize("raw", ENV_VALUES.values(), ids=ENV_VALUES.keys())
 def test_env_file_is_read_the_way_compose_reads_it(raw, tmp_path, monkeypatch):
     env_file = tmp_path / ".env"
+    # SALES_PASSWORD appears twice to check that the last line wins.
     env_file.write_text(
         f"POSTGRES_PASSWORD=x\nSALES_PASSWORD=first\nSALES_PASSWORD={raw}\n"
         "FINANCE_PASSWORD=x\nOPERATIONS_PASSWORD=x\n",
@@ -225,7 +227,7 @@ def test_env_values_that_cannot_be_read_safely_are_refused(raw, tmp_path, monkey
         database.password("sales")
 
 
-def test_lot_counts():
+def test_there_are_32_stock_lots_and_30_are_released():
     with connect_as_admin() as admin:
         row = admin.execute(
             "SELECT count(*), count(*) FILTER (WHERE qa_status = 'released') FROM inventory_lots"
@@ -268,7 +270,7 @@ READABLE = {
 }
 
 
-def test_the_column_list_above_is_complete():
+def test_the_expected_column_list_matches_the_database():
     query = """
         SELECT table_name, column_name FROM information_schema.columns
         WHERE table_schema = 'public'

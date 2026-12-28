@@ -75,7 +75,7 @@ def test_five_tools_and_none_takes_a_role(log_path):
         "Don't project future dates or sales",
     ],
 )
-def test_instructions_describe_both_answer_styles(log_path, rule):
+def test_the_instructions_include_each_answer_rule(log_path, rule):
     instructions, _ = published(log_path)
     assert rule in one_line(instructions)
 
@@ -94,7 +94,7 @@ def test_instructions_describe_both_answer_styles(log_path, rule):
         ("search_company_docs", "Try other words once"),
     ],
 )
-def test_tool_descriptions_repeat_the_rules(log_path, tool, rule):
+def test_each_tool_description_includes_its_rule(log_path, tool, rule):
     _, found = published(log_path)
     assert rule in one_line(found[tool].description)
 
@@ -114,7 +114,7 @@ def test_no_tool_description_is_long_enough_to_be_cut_off(log_path):
         assert len(tool.description.encode()) < CUTOFF, name
 
 
-def test_answer_includes_the_exact_sql_and_is_logged(log_path):
+def test_a_query_result_includes_the_exact_sql_and_is_logged(log_path):
     sql = "SELECT count(*) FROM products"
     result = call_tool(create_server("sales", log_path=log_path), "run_query", {"sql": sql})
 
@@ -183,7 +183,7 @@ def test_instructions_stored_in_data_come_back_as_data(log_path, injection_datab
 @pytest.mark.parametrize(
     "role, has_cost", [("sales", False), ("finance", True), ("operations", False)]
 )
-def test_real_server_process_over_stdio(role, has_cost):
+def test_the_server_process_shows_cost_only_to_finance(role, has_cost):
     """Starts the server the way Claude Code does. Writes to the normal log file."""
     process = StdioServerParameters(
         command=sys.executable, args=["-m", "ask_the_business.server", "--role", role]

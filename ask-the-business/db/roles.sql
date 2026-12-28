@@ -1,6 +1,9 @@
--- The three database roles the MCP server can connect as. Runs after seed.sql and seed_lots.sql.
--- All can only read. Only finance can read products.unit_cost. Operations can read
--- stock and units, but no customers, refunds, prices or costs.
+-- The three read-only logins the server uses, and what each may read. This is where access
+-- to the business tables is enforced. Runs after seed.sql and seed_lots.sql.
+
+-- The rules live in the database so that they hold whatever SQL the model writes. Only
+-- finance can read products.unit_cost. Operations can read stock and units, but no
+-- customers, refunds, prices or costs.
 -- The passwords come from .env, passed in by docker-compose.yml.
 
 \getenv sales_password SALES_PASSWORD
@@ -28,6 +31,8 @@ BEGIN
     END LOOP;
 END $$;
 
+-- Nothing is readable until granted here, so a new table stays closed until someone
+-- decides who may read it.
 GRANT USAGE ON SCHEMA public TO sales, finance, operations;
 
 GRANT SELECT ON customers, orders, order_lines, refunds, inventory TO sales, finance;

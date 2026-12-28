@@ -1,4 +1,6 @@
-# The agreed meaning of each business number.
+# The agreed meaning of each business number, so that every answer counts it the same way.
+# The list_metrics tool sends these to the model, which writes its SQL from them.
+
 # A query is: SELECT <sql> <from>, plus any extra filters with AND.
 # Periods are always filtered on o.order_date. Stock is current only and has no period.
 # requires_role lists the roles that can run a metric. The database grants enforce it.

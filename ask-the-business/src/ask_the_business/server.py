@@ -1,4 +1,7 @@
-"""The MCP server and its five tools."""
+"""The MCP server and its five tools: what Claude Code starts and talks to.
+
+Queries go through guard.py, then database.py. Every call is logged by audit.py.
+"""
 
 import argparse
 import functools
@@ -58,6 +61,7 @@ for visitors, or sales and marketing staff for why something changed."""
 
 
 def load_metrics() -> list[dict[str, Any]]:
+    """Return the metrics in metrics.yaml, with each setting filled in."""
     text = METRICS_PATH.read_text(encoding="utf-8")
     for name, value in yaml.safe_load(text)["settings"].items():
         text = text.replace(f"{{{name}}}", str(value))
@@ -67,12 +71,19 @@ def load_metrics() -> list[dict[str, Any]]:
 def create_server(
     role: str, *, database_name: str = database.DATABASE, log_path: Path = LOG_PATH
 ) -> MCPServer:
-    """Build the server for one role. No tool takes a role, so the model cannot pick one."""
+    """Return the server for one role. No tool takes a role, so the model cannot pick one.
+
+    Nothing is refused here: main() checks the role before serving.
+    """
+    # A tool's docstring is the description sent to the model, so notes for readers of the
+    # code are comments above it.
     server = MCPServer("ask-the-business", instructions=INSTRUCTIONS)
 
     def tool(function):
         """Register `function` as a tool and log every call to it, in this one place."""
 
+        # Logging here, around every tool, means a new tool cannot forget to. The log is
+        # written before the result is returned, so a failed write means no data leaves.
         @functools.wraps(function)
         def logged(**arguments):
             started = time.perf_counter()
@@ -106,6 +117,8 @@ def create_server(
         # cleandoc strips the docstring indentation that Python 3.11 would send to the model.
         return server.tool(description=inspect.cleandoc(function.__doc__))(logged)
 
+    # Every role sees every definition, so it can tell a figure it may not have from one
+    # that does not exist. Postgres still refuses the query.
     @tool
     def list_metrics() -> dict[str, Any]:
         """The agreed definition of each business metric. Call this before writing SQL.
@@ -116,6 +129,7 @@ def create_server(
         """
         return {"your_role": role, "metrics": load_metrics()}
 
+    # Returns only the columns Postgres lets this role read. Refuses if the database fails.
     @tool
     def describe_tables() -> dict[str, Any]:
         """The tables and columns your role can read. Use these names to write queries, and
@@ -126,6 +140,8 @@ def create_server(
         except psycopg.Error as error:
             raise ToolError(_reason(error)) from error
 
+    # Refuses what guard.py rejects, a result that is too large, and anything Postgres
+    # rejects. Checking first gives a clear reason; Postgres enforces access regardless.
     @tool
     def run_query(sql: str) -> dict[str, Any]:
         """Run one read-only SELECT and return the rows and the SQL that ran.
@@ -144,6 +160,8 @@ def create_server(
             raise ToolError(f"Refused: {_reason(error)}") from error
         return {"sql": sql, **result}
 
+    # A list the model reads and picks from, because matching words alone misses questions
+    # worded differently from the document. Summaries only, so a rule has to be opened.
     @tool
     def list_company_docs() -> dict[str, Any]:
         """Every company document section available to you: file, heading and a summary.
@@ -156,6 +174,8 @@ def create_server(
             raise ToolError(_reason(error)) from error
         return {"sections": sections, "row_count": len(sections)}
 
+    # Opens or searches, never both. Refuses a mix of the two, over-long text and database
+    # errors. These queries are fixed, with the text passed as values, so they skip guard.py.
     @tool
     def search_company_docs(
         question: str | None = None, file: str | None = None, heading: str | None = None
@@ -198,10 +218,16 @@ def _reason(error: Exception) -> str:
 
 
 def main() -> None:
+    """Serve one role over stdio. Returns when the client disconnects.
+
+    Refuses to start without a known --role, if the database cannot be reached or if the
+    role can write.
+    """
     parser = argparse.ArgumentParser(description="Read-only MCP server over stdio.")
     parser.add_argument("--role", required=True, choices=database.ROLES)
     role = parser.parse_args().role
 
+    # Checked once at start, so a wrongly granted role is caught before any query.
     with database.connect(role) as connection:
         database.assert_read_only(connection)
     create_server(role).run()

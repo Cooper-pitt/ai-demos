@@ -1,4 +1,7 @@
-"""The tool-call log: one JSON object per line."""
+"""The tool-call log, one JSON object per line.
+
+server.py writes it on every tool call; usage.py summarizes it.
+"""
 
 import json
 from datetime import UTC, datetime
@@ -18,7 +21,7 @@ def record(
     rows: int | None,
     result_bytes: int | None,
 ) -> None:
-    """Append one call. A `reason` means the call was refused or failed.
+    """Append one call to `path` and return None. A `reason` means refused or failed.
 
     Errors are not caught: if the call cannot be logged, no data is returned.
     """
