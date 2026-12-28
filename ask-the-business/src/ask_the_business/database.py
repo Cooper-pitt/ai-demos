@@ -11,7 +11,7 @@ import psycopg
 import sqlglot
 from sqlglot.tokens import TokenType
 
-ROLES = ("sales", "finance")
+ROLES = ("sales", "finance", "operations")
 DATABASE = "business"
 MAX_ROWS = 500
 MAX_BYTES = 200_000

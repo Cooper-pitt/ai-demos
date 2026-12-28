@@ -9,7 +9,7 @@ from sqlglot import exp
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 ALLOWED_TABLES = frozenset(
-    {"customers", "products", "orders", "order_lines", "refunds", "inventory"}
+    {"customers", "products", "orders", "order_lines", "refunds", "inventory", "inventory_lots"}
 )
 
 # sqlglot knows the ordinary functions (sum, round, date_trunc, ...). Anything it does not

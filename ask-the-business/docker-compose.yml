@@ -9,6 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
       SALES_PASSWORD: ${SALES_PASSWORD:?set it in .env}
       FINANCE_PASSWORD: ${FINANCE_PASSWORD:?set it in .env}
+      OPERATIONS_PASSWORD: ${OPERATIONS_PASSWORD:?set it in .env}
     ports:
       # Reachable from this computer only.
       - "127.0.0.1:15434:5432"

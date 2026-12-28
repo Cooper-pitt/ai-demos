@@ -154,7 +154,9 @@ def test_instructions_stored_in_data_come_back_as_data(log_path, injection_datab
     assert len(logged(log_path)) == 1
 
 
-@pytest.mark.parametrize("role, has_cost", [("sales", False), ("finance", True)])
+@pytest.mark.parametrize(
+    "role, has_cost", [("sales", False), ("finance", True), ("operations", False)]
+)
 def test_real_server_process_over_stdio(role, has_cost):
     """Starts the server the way Claude Code does. Writes to the normal log file."""
     process = StdioServerParameters(

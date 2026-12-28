@@ -8,7 +8,8 @@ database through a read-only MCP server. All data is made up. It runs on one com
 Needs Docker and Python 3.11 or newer. Run from this folder, in PowerShell.
 
 Copy `.env.example` to `.env` and put your own value on each line, using letters and digits.
-Passwords take effect when the database is first created.
+Passwords take effect when the database is first created. A database created before the
+operations role or stock lots existed must be reloaded (see Commands).
 
 ```powershell
 docker compose up -d --wait
@@ -18,7 +19,13 @@ python -m venv .venv
 
 ## Connect Claude Code
 
-Pick one role. `sales` cannot see product costs; `finance` can.
+Pick one role.
+
+| Role | Can read | Cannot read |
+|---|---|---|
+| `sales` | Sales, customers, refunds, list prices, stock | Costs, stock lots |
+| `finance` | Everything | |
+| `operations` | Stock, stock lots, orders, units sold, product names | Customers, refunds, prices, costs |
 
 **These roles are safe only through the tool.** Anyone who can read `.env` can connect to
 the database directly, including as its administrator, and bypass them.
@@ -26,10 +33,11 @@ the database directly, including as its administrator, and bypass them.
 ```powershell
 claude mcp add business-sales '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role sales
 claude mcp add business-finance '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role finance
+claude mcp add business-operations '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role operations
 ```
 
 The quotes around `--` are needed in PowerShell.
-Add only the role you are demonstrating. With both connected, the model can use either.
+Add only the role you are demonstrating. With several connected, the model can use any of them.
 Remove one with `claude mcp remove business-sales`.
 
 Then start `claude` in this folder and ask: *What was net revenue by month in 2026?*
@@ -60,7 +68,7 @@ changing the wording.
 │   ├── seed.sql             The made-up data (do not edit)
 │   ├── generate_data.py     How seed.sql was made (running it overwrites the file)
 │   ├── seed_lots.sql        Made-up stock lots, loaded after seed.sql
-│   └── roles.sql            The read-only sales and finance roles
+│   └── roles.sql            The read-only roles and what each can read
 ├── src/ask_the_business/
 │   ├── server.py            The three MCP tools
 │   ├── guard.py             SQL checks
@@ -71,7 +79,7 @@ changing the wording.
 
 ## How a query is checked
 
-1. `guard.check` parses the SQL and refuses anything but one `SELECT` over the six tables,
+1. `guard.check` parses the SQL and refuses anything but one `SELECT` over the seven tables,
    using recognised functions. `version()` and casts that look up system names are refused.
 2. Postgres runs it as a role that has only `SELECT`, in a read-only transaction, with a
    5 second timeout. At most 500 rows are returned, and a result over 200,000 bytes is

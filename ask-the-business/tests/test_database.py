@@ -181,10 +181,11 @@ ENV_VALUES = {
 def test_env_file_is_read_the_way_compose_reads_it(raw, tmp_path, monkeypatch):
     env_file = tmp_path / ".env"
     env_file.write_text(
-        f"POSTGRES_PASSWORD=x\nSALES_PASSWORD=first\nSALES_PASSWORD={raw}\nFINANCE_PASSWORD=x\n",
+        f"POSTGRES_PASSWORD=x\nSALES_PASSWORD=first\nSALES_PASSWORD={raw}\n"
+        "FINANCE_PASSWORD=x\nOPERATIONS_PASSWORD=x\n",
         encoding="utf-8",
     )
-    for user in ("postgres", "sales", "finance"):
+    for user in ("postgres", *database.ROLES):
         monkeypatch.delenv(f"{user.upper()}_PASSWORD", raising=False)
     monkeypatch.setattr(database, "ENV_PATH", env_file)
     config = subprocess.run(
@@ -227,3 +228,68 @@ def test_released_lots_add_up_to_on_hand_for_every_product():
     """
     with connect_as_admin() as admin:
         assert admin.execute(query).fetchone() == (30, 0)
+
+
+# Every column in the database, and which of them each role must be able to read.
+COLUMNS = {
+    "customers": "customer_id name type created_on",
+    "products": "product_id name category list_price unit_cost",
+    "orders": "order_id customer_id order_date channel status",
+    "order_lines": "order_line_id order_id product_id quantity unit_price discount",
+    "refunds": "refund_id order_line_id refund_date amount",
+    "inventory": "product_id on_hand reorder_point",
+    "inventory_lots": "lot_number product_id quantity qa_status received_on",
+}
+SALES_TABLES = ("customers", "orders", "order_lines", "refunds", "inventory")
+READABLE = {
+    "sales": {table: COLUMNS[table] for table in SALES_TABLES}
+    | {"products": "product_id name category list_price"},
+    "finance": COLUMNS,
+    "operations": {table: COLUMNS[table] for table in ("orders", "inventory", "inventory_lots")}
+    | {
+        "products": "product_id name category",
+        "order_lines": "order_line_id order_id product_id quantity",
+    },
+}
+
+
+def test_the_column_list_above_is_complete():
+    query = """
+        SELECT table_name, column_name FROM information_schema.columns
+        WHERE table_schema = 'public'
+    """
+    with connect_as_admin() as admin:
+        found = set(admin.execute(query))
+    assert found == {(table, c) for table, columns in COLUMNS.items() for c in columns.split()}
+
+
+def allowed(role, sql):
+    guard.check(sql)
+    try:
+        database.fetch(role, sql)
+    except psycopg.errors.InsufficientPrivilege:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("table", COLUMNS)
+@pytest.mark.parametrize("role", database.ROLES)
+def test_each_role_reads_exactly_its_columns(role, table):
+    readable = READABLE[role].get(table, "").split()
+    for column in COLUMNS[table].split():
+        assert allowed(role, f"SELECT {column} FROM {table} LIMIT 1") == (column in readable), (
+            column
+        )
+    every_column = readable == COLUMNS[table].split()
+    assert allowed(role, f"SELECT * FROM {table} LIMIT 1") == every_column
+    # A role that is not shown a column must not be able to filter on it either.
+    for column in set(COLUMNS[table].split()) - set(readable):
+        assert not allowed(role, f"SELECT 1 FROM {table} WHERE {column} IS NOT NULL LIMIT 1")
+
+
+@pytest.mark.parametrize("role", database.ROLES)
+def test_each_role_is_described_only_its_columns(role):
+    described = database.describe(role)
+    assert {t: {c.split()[0] for c in columns} for t, columns in described.items()} == {
+        t: set(columns.split()) for t, columns in READABLE[role].items()
+    }

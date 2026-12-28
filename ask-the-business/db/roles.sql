@@ -1,13 +1,16 @@
--- The two database roles the MCP server can connect as. Runs after seed.sql and seed_lots.sql.
--- Both can only read. Only finance can read products.unit_cost.
+-- The three database roles the MCP server can connect as. Runs after seed.sql and seed_lots.sql.
+-- All can only read. Only finance can read products.unit_cost. Operations can read
+-- stock and units, but no customers, refunds, prices or costs.
 -- The passwords come from .env, passed in by docker-compose.yml.
 
 \getenv sales_password SALES_PASSWORD
 \getenv finance_password FINANCE_PASSWORD
+\getenv operations_password OPERATIONS_PASSWORD
 CREATE ROLE sales LOGIN PASSWORD :'sales_password';
 CREATE ROLE finance LOGIN PASSWORD :'finance_password';
+CREATE ROLE operations LOGIN PASSWORD :'operations_password';
 
--- By default every role may create temporary tables. Neither role needs to.
+-- By default every role may create temporary tables. None of these roles needs to.
 REVOKE TEMPORARY ON DATABASE business FROM PUBLIC;
 
 -- By default every role may also write "large objects". Taking that from a role alone does
@@ -25,10 +28,17 @@ BEGIN
     END LOOP;
 END $$;
 
-GRANT USAGE ON SCHEMA public TO sales, finance;
+GRANT USAGE ON SCHEMA public TO sales, finance, operations;
 
 GRANT SELECT ON customers, orders, order_lines, refunds, inventory TO sales, finance;
 
 GRANT SELECT ON products TO finance;
 -- A column list instead of the whole table: unit_cost is left out.
 GRANT SELECT (product_id, name, category, list_price) ON products TO sales;
+
+GRANT SELECT ON inventory_lots TO finance, operations;
+
+GRANT SELECT ON inventory, orders TO operations;
+-- Column lists again: no list_price or unit_cost, and no unit_price or discount.
+GRANT SELECT (product_id, name, category) ON products TO operations;
+GRANT SELECT (order_line_id, order_id, product_id, quantity) ON order_lines TO operations;
