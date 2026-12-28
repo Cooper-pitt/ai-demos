@@ -1,6 +1,9 @@
 # The agreed meaning of each business number.
 # A query is: SELECT <sql> <from>, plus any extra filters with AND.
-# Periods are always filtered on o.order_date.
+# Periods are always filtered on o.order_date. Stock is current only and has no period.
+# requires_role lists the roles that can run a metric. The database grants enforce it.
+# order_count and active_customers join refunds without using it. Postgres drops that join,
+# so operations can run them without being able to read refunds.
 
 # Shared FROM clauses, reused below with YAML anchors.
 shared:
@@ -17,6 +20,15 @@ shared:
     FROM inventory i
     JOIN products p USING (product_id)
     WHERE i.on_hand <= i.reorder_point
+  # WHERE TRUE lets filters be added with AND, as for the other metrics.
+  released_stock: &released_stock |-
+    FROM inventory i
+    JOIN products p USING (product_id)
+    WHERE TRUE
+  blocked_lots: &blocked_lots |-
+    FROM inventory_lots l
+    JOIN products p USING (product_id)
+    WHERE l.qa_status IN ('quality_hold', 'testing')
 
 metrics:
   - name: gross_revenue
@@ -24,6 +36,7 @@ metrics:
     sql: SUM(l.quantity * l.unit_price)
     from: *sales_lines
     tables: [orders, order_lines, products, refunds]
+    requires_role: [sales, finance]
     excludes: Cancelled orders.
 
   - name: net_revenue
@@ -33,6 +46,7 @@ metrics:
     sql: SUM(l.quantity * l.unit_price - l.discount - COALESCE(r.refunded, 0))
     from: *sales_lines
     tables: [orders, order_lines, products, refunds]
+    requires_role: [sales, finance]
     excludes: Cancelled orders.
 
   - name: order_count
@@ -47,6 +61,7 @@ metrics:
     sql: SUM(l.quantity * l.unit_price - l.discount) / NULLIF(COUNT(DISTINCT o.order_id), 0)
     from: *sales_lines
     tables: [orders, order_lines, products, refunds]
+    requires_role: [sales, finance]
     excludes: Cancelled orders. Refunds are not subtracted.
 
   - name: refund_rate
@@ -56,6 +71,7 @@ metrics:
       / NULLIF(COUNT(DISTINCT o.order_id), 0)
     from: *sales_lines
     tables: [orders, order_lines, products, refunds]
+    requires_role: [sales, finance]
     excludes: Cancelled orders.
 
   - name: gross_margin
@@ -69,7 +85,7 @@ metrics:
     from: *sales_lines
     tables: [orders, order_lines, products, refunds]
     excludes: Cancelled orders.
-    requires_role: finance
+    requires_role: [finance]
 
   - name: active_customers
     meaning: Customers with at least one completed order in the period asked about.
@@ -84,3 +100,24 @@ metrics:
     from: *low_stock
     tables: [inventory, products]
     excludes: Products above their reorder point.
+
+  - name: available_to_sell
+    meaning: >-
+      Units in stock that can be sold now. These are released units only. Current stock,
+      with no history.
+    sql: SUM(i.on_hand)
+    from: *released_stock
+    tables: [inventory, products]
+    excludes: >-
+      Units in quality_hold or testing. Does not subtract orders not yet shipped, which
+      this data does not record.
+
+  - name: blocked_stock
+    meaning: >-
+      Units in quality_hold or testing, which cannot be sold yet. Never add these to
+      available stock. Current stock, with no history.
+    sql: SUM(l.quantity)
+    from: *blocked_lots
+    tables: [inventory_lots, products]
+    requires_role: [finance, operations]
+    excludes: Released units. Does not say why a lot is held or when it may be released.

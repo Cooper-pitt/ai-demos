@@ -87,12 +87,27 @@ def test_every_metric_passes_the_guard_and_runs(name):
 
 
 @pytest.mark.parametrize("name", METRICS)
-def test_only_gross_margin_is_closed_to_sales(name):
-    if METRICS[name].get("requires_role") == "finance":
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            database.fetch("sales", metric_sql(name))
-    else:
-        database.fetch("sales", metric_sql(name))
+@pytest.mark.parametrize("role", database.ROLES)
+def test_each_metric_runs_for_exactly_the_roles_it_lists(role, name):
+    listed = role in METRICS[name].get("requires_role", database.ROLES)
+    assert allowed(role, metric_sql(name)) == listed
+
+
+def test_blocked_units_are_never_counted_as_available():
+    def by_product(name):
+        sql = f"SELECT p.name, {METRICS[name]['sql']} {METRICS[name]['from']} GROUP BY p.name"
+        return dict(database.fetch("operations", sql)["rows"])
+
+    available, blocked = by_product("available_to_sell"), by_product("blocked_stock")
+    assert blocked == {"Detox Kit": 200, "Ginger Drops": 150}
+    on_hand = "SELECT p.name, i.on_hand FROM inventory i JOIN products p USING (product_id)"
+    assert available == dict(database.fetch("operations", on_hand)["rows"])
+    released = """
+        SELECT p.name, SUM(l.quantity) FROM inventory_lots l
+        JOIN products p USING (product_id) WHERE l.qa_status = 'released' GROUP BY p.name
+    """
+    nonzero = {name: units for name, units in available.items() if units}
+    assert nonzero == dict(database.fetch("operations", released)["rows"])
 
 
 def test_net_revenue_does_not_double_count_refunds():
@@ -293,3 +308,16 @@ def test_each_role_is_described_only_its_columns(role):
     assert {t: {c.split()[0] for c in columns} for t, columns in described.items()} == {
         t: set(columns.split()) for t, columns in READABLE[role].items()
     }
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT SUM(r.refunded) {from_}",
+        "SELECT COUNT(DISTINCT o.order_id) {from_} AND r.refunded > 0",
+        "SELECT COUNT(*) {from_} AND r.order_line_id IS NULL",
+    ],
+)
+def test_operations_learns_nothing_from_refunds_through_a_metric_join(sql):
+    """order_count runs for operations only because its refunds join is never read."""
+    assert not allowed("operations", sql.format(from_=METRICS["order_count"]["from"]))

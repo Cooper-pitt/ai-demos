@@ -67,7 +67,8 @@ def create_server(
         """The agreed definition of each business metric. Call this before writing SQL.
 
         Build a query as: SELECT <sql> <from>. Add filters with AND, and filter periods on
-        o.order_date. These details are for writing queries. Leave them out of a plain answer.
+        o.order_date. A metric with requires_role works only for those roles. These details are
+        for writing queries. Leave them out of a plain answer.
         """
         metrics = load_metrics()
         log("list_metrics")
