@@ -66,11 +66,13 @@ def test_five_tools_and_none_takes_a_role(log_path):
         "TECHNICAL ANSWER (only when the user asks",
         "metric name, its definition and the tables used",
         "who or what could help",
+        "when a company rule may affect what the user can do",
         "call list_company_docs, open every section that applies",
-        "cite each one by file and heading",
-        "A search match is not proof",
+        "cite each by file and heading",
+        "don't combine rules or guess",
         "say no document available to you covers it",
-        "If on_hand is at or below it, also check the list for a stock rule",
+        "look for a stock rule if on_hand is at or below reorder_point",
+        "Don't project future dates or sales",
     ],
 )
 def test_instructions_describe_both_answer_styles(log_path, rule):
@@ -88,6 +90,8 @@ def test_instructions_describe_both_answer_styles(log_path, rule):
         ("run_query", "end with the returned SQL"),
         ("run_query", "I can't answer that from this data"),
         ("run_query", "who or what could help"),
+        ("search_company_docs", "do not guess"),
+        ("search_company_docs", "Try other words once"),
     ],
 )
 def test_tool_descriptions_repeat_the_rules(log_path, tool, rule):
@@ -95,10 +99,19 @@ def test_tool_descriptions_repeat_the_rules(log_path, tool, rule):
     assert rule in one_line(found[tool].description)
 
 
-def test_nothing_is_long_enough_to_be_cut_off(log_path):
-    instructions, found = published(log_path)
-    for text in [instructions, *(tool.description for tool in found.values())]:
-        assert len(text.encode()) < 2048
+# Claude Code cuts off anything longer, without saying so.
+CUTOFF = 2048
+
+
+def test_the_instructions_are_under_the_cutoff(log_path):
+    instructions, _ = published(log_path)
+    assert len(instructions.encode()) < CUTOFF
+
+
+def test_no_tool_description_is_long_enough_to_be_cut_off(log_path):
+    _, found = published(log_path)
+    for name, tool in found.items():
+        assert len(tool.description.encode()) < CUTOFF, name
 
 
 def test_answer_includes_the_exact_sql_and_is_logged(log_path):
