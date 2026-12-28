@@ -69,10 +69,13 @@ slow stock threshold are settings.
 
 ## Company documents
 
-`search_company_docs` searches the made-up documents in `docs/company/` with Postgres
-full-text search and returns at most 3 passages with their file and heading. Each document
-names its allowed roles, and row-level security in the database enforces them. It matches
-words, not meaning, so a question worded unlike the document can miss.
+The made-up documents are in `docs/company/`. `list_company_docs` gives the file, heading
+and summary of each section, and `search_company_docs` opens one section or searches for at
+most 3. Each document names its allowed roles, and row-level security in the database
+enforces them. Search matches words, not meaning, so the model is told to read the list.
+Listing every section only works while there are few of them.
+
+Each `## ` heading needs a `Summary:` line under it.
 
 After changing a document, reload only the documents with:
 
@@ -108,7 +111,7 @@ the client. Model token costs are not known to the server and are not estimated.
 │   ├── roles.sql            The read-only roles and what each can read
 │   └── docs.sql             Loads the documents and sets who can read them
 ├── src/ask_the_business/
-│   ├── server.py            The four MCP tools
+│   ├── server.py            The five MCP tools
 │   ├── guard.py             SQL checks
 │   ├── database.py          Connections, row limit, timeout, startup check
 │   ├── audit.py             Tool-call log

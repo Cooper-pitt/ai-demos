@@ -76,6 +76,9 @@ def summarize(lines: list[str]) -> str:
         elif entry.get("question") is not None:
             shown = entry["question"]
             key = (entry["role"], "search", " ".join(shown.lower().split()))
+        elif entry.get("section") is not None:
+            shown = entry["section"]
+            key = (entry["role"], "open", shown)
         else:
             continue
         counts[key] += 1

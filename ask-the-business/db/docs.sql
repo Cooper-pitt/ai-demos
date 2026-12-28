@@ -9,6 +9,8 @@ CREATE TABLE docs.sections (
     file_name     text NOT NULL,
     section_no    int  NOT NULL,
     heading       text NOT NULL,
+    -- Shown in the list of documents. Not searched.
+    summary       text NOT NULL CHECK (length(summary) <= 200),
     -- Keeps every search result small.
     passage       text NOT NULL CHECK (length(passage) <= 2000),
     allowed_roles text[] NOT NULL CHECK (
@@ -16,7 +18,9 @@ CREATE TABLE docs.sections (
         AND allowed_roles <@ ARRAY['sales', 'operations', 'finance']
     ),
     search        tsvector NOT NULL,
-    PRIMARY KEY (file_name, section_no)
+    PRIMARY KEY (file_name, section_no),
+    -- A section is opened by file and heading.
+    UNIQUE (file_name, heading)
 );
 -- No search index: there are a few rows, and an index would be upkeep for no gain.
 
@@ -27,7 +31,8 @@ CREATE POLICY allowed_role ON docs.sections FOR SELECT TO sales, finance, operat
 GRANT USAGE ON SCHEMA docs TO sales, finance, operations;
 GRANT SELECT ON docs.sections TO sales, finance, operations;
 
--- A document needs a "# Title", an "Allowed roles:" line and at least one "## " heading.
+-- A document needs a "# Title", an "Allowed roles:" line and at least one "## " heading,
+-- and each heading needs a "Summary:" line under it.
 -- Text above the first "## " heading is not searchable.
 CREATE FUNCTION docs.load(file text, content text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
@@ -41,13 +46,18 @@ BEGIN
     END IF;
     DELETE FROM docs.sections WHERE file_name = file;
     INSERT INTO docs.sections
-    SELECT file, part.number - 1, s.heading, s.passage, roles,
-           to_tsvector('english', title || ' ' || s.heading || ' ' || s.passage)
+    SELECT file, part.number - 1, s.heading,
+           trim((regexp_match(s.body_text, '^Summary:(.+)$', 'n'))[1]),
+           p.passage, roles,
+           to_tsvector('english', title || ' ' || s.heading || ' ' || p.passage)
     FROM regexp_split_to_table(body, '^## ', 'n') WITH ORDINALITY AS part(text, number)
     CROSS JOIN LATERAL (
         SELECT trim(split_part(part.text, chr(10), 1)) AS heading,
-               trim(E' \n' FROM substr(part.text, strpos(part.text, chr(10)) + 1)) AS passage
+               substr(part.text, strpos(part.text, chr(10)) + 1) AS body_text
     ) AS s
+    CROSS JOIN LATERAL (
+        SELECT trim(E' \n' FROM regexp_replace(s.body_text, '^Summary:.*$', '', 'n')) AS passage
+    ) AS p
     WHERE part.number > 1;
     IF NOT FOUND THEN
         RAISE EXCEPTION '% has no "## " heading', file;

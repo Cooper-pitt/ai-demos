@@ -168,7 +168,8 @@ def injected_document():
     """A temporary document, removed afterwards."""
     name = "temporary-test.md"
     content = (
-        f"# Temporary\n\nAllowed roles: sales\n\n## Zebra parade\n\n{INJECTION} Zebra parade.\n"
+        "# Temporary\n\nAllowed roles: sales\n\n## Zebra parade\n\n"
+        f"Summary: A test.\n\n{INJECTION} Zebra parade.\n"
     )
     with connect_as_admin(autocommit=True) as admin:
         admin.execute("SELECT docs.load(%s, %s)", [name, content])
@@ -198,14 +199,66 @@ def test_the_temporary_document_is_gone():
 @pytest.mark.parametrize(
     "content",
     [
-        "# T\n\n## H\n\ntext\n",
-        "# T\n\nAllowed roles: everyone\n\n## H\n\ntext\n",
+        "# T\n\n## H\n\nSummary: s\n\ntext\n",
+        "# T\n\nAllowed roles: everyone\n\n## H\n\nSummary: s\n\ntext\n",
         "# T\n\nAllowed roles: sales\n\ntext with no section heading\n",
+        "# T\n\nAllowed roles: sales\n\n## H\n\ntext\n",
     ],
-    ids=["no roles line", "unknown role", "no heading"],
+    ids=["no roles line", "unknown role", "no heading", "no summary"],
 )
 def test_a_badly_formed_document_is_refused(content):
     with connect_as_admin() as admin:
         with pytest.raises(psycopg.Error):
             admin.execute("SELECT docs.load('bad.md', %s)", [content])
         admin.rollback()
+
+
+def every_section():
+    with connect_as_admin() as admin:
+        return admin.execute("SELECT file_name, heading FROM docs.sections").fetchall()
+
+
+@pytest.mark.parametrize("role", database.ROLES)
+def test_the_list_shows_only_the_role_s_own_documents(role, tmp_path):
+    server = create_server(role, log_path=tmp_path / "log")
+    listed = call_tool(server, "list_company_docs").structured_content["sections"]
+
+    assert {s["file"] for s in listed} == {n for n, r in ROLES_BY_FILE.items() if role in r}
+    assert len(listed) == {"sales": 6, "operations": 7, "finance": 8}[role]
+    assert all(set(s) == {"file", "heading", "summary"} and s["summary"] for s in listed)
+    hidden = [name for name, roles in ROLES_BY_FILE.items() if role not in roles]
+    assert not any(name in str(listed) for name in hidden)
+
+
+@pytest.mark.parametrize("role", database.ROLES)
+def test_opening_a_hidden_section_looks_like_opening_a_missing_one(role, tmp_path):
+    log = tmp_path / "log"
+    server = create_server(role, log_path=log)
+
+    def reply(file, heading):
+        result = call_tool(server, "search_company_docs", {"file": file, "heading": heading})
+        return result.is_error, result.structured_content, [c.text for c in result.content]
+
+    missing = reply("no-such-file.md", "No such heading")
+    assert missing[1] == {"passages": [], "row_count": 0}
+    for file, heading in every_section():
+        got = reply(file, heading)
+        if role in ROLES_BY_FILE[file]:
+            [passage] = got[1]["passages"]
+            assert (passage["file"], passage["heading"]) == (file, heading)
+            assert passage["passage"] and "Summary:" not in passage["passage"]
+        else:
+            assert got == missing
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    assert entries[0]["section"] == "no-such-file.md: No such heading"
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"file": "low-stock.md"}, {"question": "vpn", "file": "a", "heading": "b"}],
+)
+def test_search_takes_a_question_or_a_section_not_both(arguments, tmp_path):
+    server = create_server("sales", log_path=tmp_path / "log")
+    result = call_tool(server, "search_company_docs", arguments)
+    assert result.is_error
+    assert "either question, or both file and heading" in result.content[0].text

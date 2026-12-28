@@ -38,9 +38,15 @@ def one_line(text):
     return " ".join(text.split())
 
 
-def test_four_tools_and_none_takes_a_role(log_path):
+def test_five_tools_and_none_takes_a_role(log_path):
     _, found = published(log_path)
-    assert set(found) == {"list_metrics", "describe_tables", "run_query", "search_company_docs"}
+    assert set(found) == {
+        "list_metrics",
+        "describe_tables",
+        "run_query",
+        "list_company_docs",
+        "search_company_docs",
+    }
     assert all("role" not in tool.input_schema.get("properties", {}) for tool in found.values())
 
 
@@ -60,6 +66,11 @@ def test_four_tools_and_none_takes_a_role(log_path):
         "TECHNICAL ANSWER (only when the user asks",
         "metric name, its definition and the tables used",
         "who or what could help",
+        "call list_company_docs, open every section that applies",
+        "cite each one by file and heading",
+        "A search match is not proof",
+        "say no document available to you covers it",
+        "If on_hand is at or below it, also check the list for a stock rule",
     ],
 )
 def test_instructions_describe_both_answer_styles(log_path, rule):

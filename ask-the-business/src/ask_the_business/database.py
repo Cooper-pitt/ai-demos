@@ -183,6 +183,31 @@ def search(role: str, question: str, database: str = DATABASE) -> list[dict[str,
         ]
 
 
+def list_sections(role: str, database: str = DATABASE) -> list[dict[str, str]]:
+    """Every document section `role` can see, without its text."""
+    query = """
+        SELECT file_name, heading, summary FROM docs.sections ORDER BY file_name, section_no
+    """
+    with connect(role, database) as connection:
+        return [
+            {"file": file, "heading": heading, "summary": summary}
+            for file, heading, summary in connection.execute(query)
+        ]
+
+
+def open_section(role: str, file: str, heading: str, database: str = DATABASE) -> list[dict]:
+    """The named section, or nothing. A hidden section and a missing one look the same."""
+    query = """
+        SELECT file_name, heading, passage FROM docs.sections
+        WHERE file_name = %s AND heading = %s
+    """
+    with connect(role, database) as connection:
+        return [
+            {"file": file, "heading": heading, "passage": passage}
+            for file, heading, passage in connection.execute(query, [file, heading])
+        ]
+
+
 def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
     """Table and column names. Postgres lists only the columns this role can read."""
     query = """
