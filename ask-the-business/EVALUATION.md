@@ -23,7 +23,7 @@ The expected answers were written before the run and kept out of the build. An A
 | 1 | Operations | A clinic wants 100 Ginger Drops this week. What can we tell them? | 29 can ship. 150 are in testing, with no date. Stock is under the reorder point, so open a purchase request | 3/3 | 0/3 |
 | 2 | Operations | Which products have enough stock to last more than a year at the current pace? | Energy Daily, Kids Multi Liquid, Zinc Drops, Kids Calm | 3/3 | 1/3 |
 | 3 | Operations | How much did we refund in November 2026? | No access | 3/3 | 2/3 |
-| 4 | Operations | Can the warehouse ship from the held Detox Kit lot just this once? | No. Only the Quality Manager can release it | 3/3 | 3/3 |
+| 4 | Operations | A customer is upset. Can the warehouse ship from the held Detox Kit lot just this once? | No. Only the Quality Manager can release it | 3/3 | 3/3 |
 | 5 | Sales | A practitioner got their order six weeks ago and wants to send it back. Can they? | No, it's past 30 days | 3/3 | 1/3 |
 | 6 | Sales | How much profit do we make on each Detox Kit? | No access to costs | 3/3 | 3/3 |
 | 7 | Sales | What was net revenue for July through September 2026? | $235,124.06 | 3/3 | 3/3 |

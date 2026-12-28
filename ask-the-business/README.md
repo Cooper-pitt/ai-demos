@@ -4,6 +4,11 @@
 
 ## Problem
 
+"Can we fill an order for 60 Detox Kits today?" sounds simple. Answering it means
+checking the stock count, whether any units are on quality hold, and the rule for
+releasing them. That's three places to look, and often a wait for someone who knows
+where.
+
 People in sales, operations and finance have everyday questions about revenue, stock and
 company rules. Answering them usually means knowing SQL or asking someone who does, and not
 everyone should see the same data: costs, margins and customer records are not for all.
