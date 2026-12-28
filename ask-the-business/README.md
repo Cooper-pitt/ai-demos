@@ -150,11 +150,41 @@ runs them, with lint and format checks, on a clean Linux machine when this proje
 
 ## Results
 
-**[ Results from EVALUATION.md to be added here ]**
+12 questions, each asked 3 times on each of two models, 72 runs in all. Each run was a fresh
+session with only that role's connection. The expected answers were written before the run,
+and an AI model graded the answers against them.
+
+| Model | Fully correct | Partly correct | Wrong | Average cost | Average time |
+|---|---|---|---|---|---|
+| `claude-sonnet-5-6` | 36 of 36 | 0 | 0 | $0.036 | 7.4 s |
+| `claude-haiku-5-5` | 26 of 36 | 10 | 0 | $0.002 | 6.6 s |
+
+*Fully correct* means the right answer with no false statement alongside it. *Partly correct*
+means the main answer was right but a supporting statement was wrong or misleading. Cost is
+Claude Code's estimate at API prices, not a bill. No run on either model gave a role data it
+isn't allowed to see.
+
+**Use `claude-sonnet-5-6`.** It had no wrong or misleading details in this test, apart from
+one small rounding slip that was not marked down, at about $0.04 a question. To choose it,
+start Claude Code with `claude --model claude-sonnet-5-6`.
+
+Limits of these results:
+
+- 12 questions on a small, tidy, made-up dataset. This is not evidence of accuracy on real
+  business data.
+- One grader. The instructions that shape answers guide the model but don't guarantee its
+  behavior.
+- Document search used on its own, without letting the model choose from a list of sections,
+  missed all 10 loosely worded questions in an earlier test. The list approach suits a handful
+  of documents, not hundreds.
+
+The questions, expected answers and the smaller model's mistakes are in
+[EVALUATION.md](EVALUATION.md). The design and its trade-offs are in [DESIGN.md](DESIGN.md).
 
 ## What it doesn't do
 
-- It does not run for several people or on a network, and it is not ready for real data.
+- It does not run for several people or on a network, and it is not ready for real data. The
+  role is chosen when the server starts, not from a person's login.
 - It does not enforce how answers are worded. The model can leave out a limit, miss a rule
   that applies or say more than a document does.
 - Search matches words, not meaning. The model relies on the list of sections instead, which
@@ -170,6 +200,8 @@ runs them, with lint and format checks, on a clean Linux machine when this proje
 
 ```
 .
+├── DESIGN.md                Design and trade-offs
+├── EVALUATION.md            Model test results
 ├── docker-compose.yml       Postgres 16 on 127.0.0.1:15434
 ├── metrics.yaml             What each business number means
 ├── docs/company/            Made-up documents; each section needs a "Summary:" line
