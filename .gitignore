@@ -1,4 +1,4 @@
-# Applies to every demo folder.
+# Applies to every project folder.
 .env
 .venv/
 venv/
@@ -13,7 +13,3 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
-.claude/
-briefings/
-answer_key*
-Questions_and_Answers*

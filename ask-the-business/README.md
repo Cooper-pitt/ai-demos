@@ -1,25 +1,40 @@
 # Ask the Business
 
-Ask a business question in plain English. Claude answers it by querying a Postgres
-database through a read-only MCP server. All data is made up. It runs on one computer only.
+## Problem
 
-## Setup
+People in sales, operations and finance have everyday questions about revenue, stock and
+company rules. Answering them usually means knowing SQL or asking someone who does, and not
+everyone should see the same data: costs, margins and customer records are not for all.
 
-Needs Docker and Python 3.11 or newer. Run from this folder, in PowerShell.
+Ask the Business lets someone ask in plain English. Claude answers from a Postgres database
+and a few company documents, through a read-only tool that only shows what the person's role
+may see. All data is made up. It runs on one computer.
 
-Copy `.env.example` to `.env` and put your own value on each line, using letters and digits.
-Passwords take effect when the database is first created. A database created before the
-operations role or stock lots existed must be reloaded (see Commands).
+## Screenshot
 
-```powershell
-docker compose up -d --wait
-python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
+<!-- SCREENSHOT: replace the next line with ![A question and its answer](screenshot.png) -->
+**[ Screenshot to be added here ]**
+
+## How it works
+
+```mermaid
+flowchart LR
+    U[Person] --> C[Claude Code]
+    C -->|tool calls| S["Tool server<br>(one role)"]
+    S -->|SQL| G[SQL check]
+    G -->|read-only query| D[(Postgres)]
+    S -->|documents| D
+    S --> L[Usage log]
 ```
 
-## Connect Claude Code
-
-Pick one role.
+- The server is started for one role, and no tool takes a role, so the model cannot pick one.
+- **Postgres decides who reads what.** Column grants hide prices and costs, and row-level
+  security hides documents.
+- A query must pass a check that allows one `SELECT` over the business tables. It then runs
+  read-only, with a 5 second timeout, at most 500 rows and 200,000 bytes. To measure the size
+  first, the query runs twice.
+- `metrics.yaml` holds the agreed meaning of each business number.
+- Every tool call is logged. If it cannot be logged, no data is returned.
 
 | Role | Can read | Cannot read |
 |---|---|---|
@@ -27,74 +42,117 @@ Pick one role.
 | `finance` | Everything | |
 | `operations` | Stock, stock lots, orders, units sold, product names | Customers, refunds, prices, costs |
 
-**These roles are safe only through the tool.** Anyone who can read `.env` can connect to
-the database directly, including as its administrator, and bypass them.
-
-```powershell
-claude mcp add business-sales '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role sales
-claude mcp add business-finance '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role finance
-claude mcp add business-operations '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role operations
-```
-
-The quotes around `--` are needed in PowerShell.
-Add only the role you are demonstrating. With several connected, the model can use any of them.
-Remove one with `claude mcp remove business-sales`.
-
-Then start `claude` in this folder and ask: *What was net revenue by month in 2026?*
-
-## Answer styles
-
-| Style | When you get it | Example question |
-|---|---|---|
-| Plain (default) | Any business question | *What were sales in October 2026?* |
-| Technical | You ask how it was worked out | *How did you work that out?* |
-
-Every answer gives the figure in everyday words, what was counted and what it leaves out,
-then ends with the SQL that ran. A technical answer adds the metric, its definition and the
-tables. Answers should not claim a cause, promise savings, or say to drop a customer group or
-product. Unless you say otherwise, "sales" and "best" mean net revenue.
-
-These are instructions to the model in `server.py`. Code does not enforce them. Reconnect the
-server after changing the wording.
-
-## Business value measures
-
-| Measure | Roles |
+| Tool | What it does |
 |---|---|
-| Gross profit, slow stock value, blocked stock value | `finance` only |
-| Days of stock | all |
+| `list_metrics` | The agreed definitions and which roles can use them |
+| `describe_tables` | The tables and columns the role can read |
+| `run_query` | Runs one read-only `SELECT` |
+| `list_company_docs` | Each document section the role can see, with a summary |
+| `search_company_docs` | Opens a section, or searches for at most 3 |
 
-Definitions and limits are in `metrics.yaml`, where the 90 day sales window and the 180 day
-slow stock threshold are settings.
+Answers are meant to give the figure in everyday words, say what was counted and left out,
+cite any document by file and heading, and end with the SQL that ran. Unless you say
+otherwise, "sales" and "best" mean net revenue. These are instructions to the model in
+`server.py`. Code does not enforce them.
 
-## Company documents
+## How to run it
 
-The made-up documents are in `docs/company/`. `list_company_docs` gives the file, heading
-and summary of each section, and `search_company_docs` opens one section or searches for at
-most 3. Each document names its allowed roles, and row-level security in the database
-enforces them. Search matches words, not meaning, so the model is told to read the list.
-Listing every section only works while there are few of them.
+You need [Git](https://git-scm.com/), [Docker](https://www.docker.com/) (running), Python 3.11
+or newer, and [Claude Code](https://claude.com/claude-code), signed in. Commands are for
+Windows PowerShell. Port 15434 must be free.
 
-Each `## ` heading needs a `Summary:` line under it.
+1. Get the code.
 
-After changing a document, reload only the documents with:
+   ```powershell
+   git clone https://github.com/Cooper-pitt/ai-demos
+   cd ai-demos\ask-the-business
+   ```
 
-```powershell
-docker compose exec db psql -U postgres -d business -v ON_ERROR_STOP=1 -1 -f /docker-entrypoint-initdb.d/04-docs.sql
-```
+2. Make your settings file, then replace each `change-me` in it with your own password, using
+   letters and digits only. Save and close.
 
-## Usage log
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
 
-Every tool call is written to `logs/tool_calls.jsonl` with the role, the SQL or search question, whether it was
-answered or refused, the time taken, the rows and the size of the result. If it cannot be
-written, no data is returned. Summarize it, including repeated queries, with:
+3. Start the database. The first start downloads Postgres and loads the data.
 
-```powershell
-.venv\Scripts\python -m ask_the_business.usage
-```
+   ```powershell
+   docker compose up -d --wait
+   ```
 
-Time is measured inside the server. Size is that of the result as JSON, not the bytes sent to
-the client. Model token costs are not known to the server and are not estimated.
+4. Install the tool.
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\python -m pip install -e ".[dev]"
+   ```
+
+5. Check that it works. Every test should pass.
+
+   ```powershell
+   .venv\Scripts\python -m pytest
+   ```
+
+6. Connect one role: `sales`, `operations` or `finance`. The quotes around `--` are needed in
+   PowerShell.
+
+   ```powershell
+   claude mcp add business-finance '--' "$PWD\.venv\Scripts\ask-the-business.exe" --role finance
+   ```
+
+7. Start `claude` in this folder, allow the tool when asked, and try
+   *What was net revenue by month in 2026?*
+
+Connect only one role at a time, or the model can use any of them. To switch, run
+`claude mcp remove business-finance` and add another.
+
+**The roles are safe only through the tool.** Anyone who can read `.env` can connect to the
+database directly, including as its administrator. Claude Code has a shell, so it can too.
+
+| Task | Command |
+|---|---|
+| Summarize the usage log, including repeated questions | `.venv\Scripts\python -m ask_the_business.usage` |
+| Lint and check format | `.venv\Scripts\ruff check .` and `.venv\Scripts\ruff format --check .` |
+| Reload only the documents | `docker compose exec db psql -U postgres -d business -v ON_ERROR_STOP=1 -1 -f /docker-entrypoint-initdb.d/04-docs.sql` |
+| Stop the database | `docker compose stop` |
+| Delete the database and load it again | `docker compose down -v` then `docker compose up -d --wait` |
+
+Passwords are set only when the database is first created. After changing one in `.env`,
+delete the database and load it again.
+
+## What's tested
+
+The automated tests need the database running and call no model.
+
+| Area | What is checked |
+|---|---|
+| Access | Every role against every column, writes refused, each metric runs only for its roles |
+| Documents | Each role sees only its own, by list, open, search and direct SQL |
+| SQL check | Writes, several statements, system tables and risky functions are refused |
+| Limits | Rows, result size and timeout |
+| Figures | Value measures redone in Python; released stock lots add up to stock on hand |
+| Instructions | Required rules are present and short enough not to be cut off |
+| Logging | Time, rows, size, role and outcome; no data if the log cannot be written |
+
+## Results
+
+**[ Results from EVALUATION.md to be added here ]**
+
+## What it doesn't do
+
+- It does not run for several people or on a network, and it is not ready for real data.
+- It does not enforce how answers are worded. The model can leave out a limit, miss a rule
+  that applies or say more than a document does.
+- Search matches words, not meaning. The model relies on the list of sections instead, which
+  only works while there are few of them.
+- It does not explain why a number changed, forecast, or recommend dropping a product or
+  customer group.
+- It does not record model token costs.
+- A role connected to the database directly can lift its own timeout and change its own
+  password.
+- A call with missing or wrongly typed arguments is rejected before it reaches the log.
 
 ## Layout
 
@@ -102,46 +160,18 @@ the client. Model token costs are not known to the server and are not estimated.
 .
 ├── docker-compose.yml       Postgres 16 on 127.0.0.1:15434
 ├── metrics.yaml             What each business number means
-├── docs/company/            Made-up company documents
-├── pyproject.toml           Dependencies and tool settings
+├── docs/company/            Made-up documents; each section needs a "Summary:" line
 ├── db/
-│   ├── seed.sql             The made-up data (do not edit)
-│   ├── generate_data.py     How seed.sql was made (running it overwrites the file)
-│   ├── seed_lots.sql        Made-up stock lots, loaded after seed.sql
+│   ├── seed.sql             The made-up data
+│   ├── generate_data.py     Makes seed.sql (running it overwrites the file)
+│   ├── seed_lots.sql        Made-up stock lots
 │   ├── roles.sql            The read-only roles and what each can read
 │   └── docs.sql             Loads the documents and sets who can read them
 ├── src/ask_the_business/
-│   ├── server.py            The five MCP tools
+│   ├── server.py            The tools and the instructions to the model
 │   ├── guard.py             SQL checks
-│   ├── database.py          Connections, row limit, timeout, startup check
-│   ├── audit.py             Tool-call log
-│   └── usage.py             Summary of the log
-└── tests/                   No model calls
+│   ├── database.py          Connections, limits, document search
+│   ├── audit.py             Writes the usage log
+│   └── usage.py             Summarizes it
+└── tests/
 ```
-
-## How a query is checked
-
-1. `guard.check` parses the SQL and refuses anything but one `SELECT` over the seven tables,
-   using recognised functions. `version()` and casts that look up system names are refused.
-2. Postgres runs it as a role that has only `SELECT`, in a read-only transaction, with a
-   5 second timeout. At most 500 rows are returned, and a result over 200,000 bytes is
-   refused. To measure that size first, the query runs twice, each
-   time with its own timeout.
-
-## Commands
-
-| Task | Command |
-|---|---|
-| Test (database must be running) | `.venv\Scripts\python -m pytest` |
-| Lint and format | `.venv\Scripts\ruff check .` and `.venv\Scripts\ruff format .` |
-| Stop the database | `docker compose stop` |
-| Reload the data from scratch | `docker compose down -v` then `docker compose up -d --wait` |
-
-## Limits
-
-- The roles are safe only through the tool. Anyone who can read `.env`, including a client
-  with a shell such as Claude Code, can bypass them.
-- Connected directly, a role can still lift its own timeout and change its own password.
-- This setup is for made-up data on one computer. Do not reuse it for real data.
-- A call with missing or wrongly typed arguments is rejected by the MCP library before it
-  reaches the log.

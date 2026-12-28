@@ -25,7 +25,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-# db/generate_data.py is kept exactly as supplied.
+# The data generator is left out of lint and format.
 extend-exclude = ["db"]
 
 [tool.ruff.lint]
