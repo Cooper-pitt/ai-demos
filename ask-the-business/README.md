@@ -1,5 +1,7 @@
 # Ask the Business
 
+[![tests](https://github.com/Cooper-pitt/ai-demos/actions/workflows/ask-the-business.yml/badge.svg)](https://github.com/Cooper-pitt/ai-demos/actions/workflows/ask-the-business.yml)
+
 ## Problem
 
 People in sales, operations and finance have everyday questions about revenue, stock and
@@ -86,15 +88,16 @@ Windows PowerShell. Port 15434 must be free.
 
    ```powershell
    python -m venv .venv
+   .venv\Scripts\python -m pip install --upgrade pip setuptools
    .venv\Scripts\python -m pip install -e ".[dev]"
    ```
 
    If this fails with `CERTIFICATE_VERIFY_FAILED`, which antivirus or a proxy that inspects
-   traffic can cause, update pip so that it uses the Windows certificate store, then run the
+   traffic can cause, make pip use the Windows certificate store for the update, then run the
    install line again:
 
    ```powershell
-   .venv\Scripts\python -m pip install --use-feature=truststore --upgrade pip
+   .venv\Scripts\python -m pip install --use-feature=truststore --upgrade pip setuptools
    ```
 
 5. Check that it works. Every test should pass.
@@ -132,7 +135,8 @@ delete the database and load it again.
 
 ## What's tested
 
-The automated tests need the database running and call no model.
+The automated tests need the database running and call no model. A GitHub Actions workflow
+runs them, with lint and format checks, on a clean Linux machine when this project changes.
 
 | Area | What is checked |
 |---|---|

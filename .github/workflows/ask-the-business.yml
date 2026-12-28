@@ -1,0 +1,60 @@
+name: ask-the-business
+
+on:
+  push:
+    paths:
+      - ask-the-business/**
+      - .github/workflows/ask-the-business.yml
+  pull_request:
+    paths:
+      - ask-the-business/**
+      - .github/workflows/ask-the-business.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Linux, because the Postgres image needs it. The README's steps are the same, with
+    # Linux paths.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ask-the-business
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11" # The oldest version the README allows.
+
+      - name: Make throwaway database passwords
+        run: |
+          cp .env.example .env
+          for name in POSTGRES SALES FINANCE OPERATIONS; do
+            password=$(openssl rand -hex 16)
+            echo "::add-mask::$password"
+            sed -i "s/^${name}_PASSWORD=.*/${name}_PASSWORD=$password/" .env
+          done
+          ! grep -q change-me .env
+
+      - name: Start the database and load the data
+        run: docker compose up -d --wait
+
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip setuptools
+          .venv/bin/python -m pip install -e ".[dev]"
+
+      - name: Test
+        run: .venv/bin/python -m pytest
+
+      - name: Lint
+        run: .venv/bin/ruff check .
+
+      - name: Check format
+        run: .venv/bin/ruff format --check .
