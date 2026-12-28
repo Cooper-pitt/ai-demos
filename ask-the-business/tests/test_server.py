@@ -38,9 +38,9 @@ def one_line(text):
     return " ".join(text.split())
 
 
-def test_three_tools_and_none_takes_a_role(log_path):
+def test_four_tools_and_none_takes_a_role(log_path):
     _, found = published(log_path)
-    assert set(found) == {"list_metrics", "describe_tables", "run_query"}
+    assert set(found) == {"list_metrics", "describe_tables", "run_query", "search_company_docs"}
     assert all("role" not in tool.input_schema.get("properties", {}) for tool in found.values())
 
 

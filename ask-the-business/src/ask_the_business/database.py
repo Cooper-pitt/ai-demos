@@ -16,6 +16,10 @@ DATABASE = "business"
 MAX_ROWS = 500
 MAX_BYTES = 200_000
 TIMEOUT_MS = 5000
+MAX_PASSAGES = 3
+MAX_QUESTION = 500
+# Words that say a question is about a document, not what it is about.
+GENERIC_WORDS = ("company", "document", "policy", "procedure")
 ENV_PATH = Path(__file__).resolve().parents[2] / ".env"
 
 
@@ -143,6 +147,42 @@ def _refuse_if_too_large(connection: psycopg.Connection, sql: str) -> None:
             raise ResultTooLarge
 
 
+def search(role: str, question: str, database: str = DATABASE) -> list[dict[str, str]]:
+    """The document sections that match `question`, best first, at most MAX_PASSAGES.
+
+    A section must share two different words with the question (one, if the question has only
+    one), so a single chance word is not reported as a match. Words are compared by their
+    English stem. Row-level security decides which sections `role` can see.
+    """
+    query = """
+        WITH words AS (
+            SELECT lexeme FROM unnest(to_tsvector('english', %(question)s))
+            WHERE lexeme <> ALL (
+                tsvector_to_array(to_tsvector('english', %(generic)s))
+            )
+        )
+        SELECT file_name, heading, passage
+        FROM docs.sections AS s
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS shared FROM words
+            WHERE lexeme = ANY (tsvector_to_array(s.search))
+        ) AS m
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS in_heading FROM words
+            WHERE lexeme = ANY (tsvector_to_array(to_tsvector('english', s.heading)))
+        ) AS h
+        WHERE shared > 0 AND shared >= LEAST(2, (SELECT count(*) FROM words))
+        ORDER BY shared DESC, in_heading DESC, file_name, section_no
+        LIMIT %(limit)s
+    """
+    values = {"question": question, "generic": " ".join(GENERIC_WORDS), "limit": MAX_PASSAGES}
+    with connect(role, database) as connection:
+        return [
+            {"file": file, "heading": heading, "passage": passage}
+            for file, heading, passage in connection.execute(query, values)
+        ]
+
+
 def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
     """Table and column names. Postgres lists only the columns this role can read."""
     query = """
@@ -166,7 +206,7 @@ def assert_read_only(connection: psycopg.Connection) -> None:
             OR has_schema_privilege('public', 'CREATE')
             OR EXISTS (
                 SELECT 1 FROM pg_tables
-                WHERE schemaname = 'public'
+                WHERE schemaname IN ('public', 'docs')
                   AND (has_any_column_privilege(
                            format('%I.%I', schemaname, tablename), 'INSERT, UPDATE')
                        OR has_table_privilege(

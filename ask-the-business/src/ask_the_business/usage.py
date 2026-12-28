@@ -47,7 +47,9 @@ def summarize(lines: list[str]) -> str:
         out.append(f"{unreadable} unreadable lines skipped")
 
     out.append("")
-    out.append("role        tool             calls  refused  median ms  max ms    rows     bytes")
+    out.append(
+        "role        tool                 calls  refused  median ms  max ms    rows     bytes"
+    )
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for entry in entries:
         groups.setdefault((entry["role"], entry["tool"]), []).append(entry)
@@ -60,7 +62,7 @@ def summarize(lines: list[str]) -> str:
         rows = _total(group, "rows")
         size = _total(group, "result_bytes")
         out.append(
-            f"{role:<11} {tool:<16} {len(group):>5}  {refused:>7}  {median:>9}  {slowest:>6}"
+            f"{role:<11} {tool:<20} {len(group):>5}  {refused:>7}  {median:>9}  {slowest:>6}"
             f"  {rows:>6}  {size:>8}"
         )
 
@@ -70,8 +72,14 @@ def summarize(lines: list[str]) -> str:
     for entry in entries:
         if entry.get("sql") is not None:
             key = (entry["role"], _query_key(entry["sql"]))
-            counts[key] += 1
-            text.setdefault(key, " ".join(entry["sql"].split()))
+            shown = entry["sql"]
+        elif entry.get("question") is not None:
+            shown = entry["question"]
+            key = (entry["role"], "search", " ".join(shown.lower().split()))
+        else:
+            continue
+        counts[key] += 1
+        text.setdefault(key, " ".join(shown.split()))
     repeated = [(key, n) for key, n in counts.most_common() if n > 1]
     out.append("")
     out.append(f"Repeated queries (same role, run more than once): {len(repeated)}")

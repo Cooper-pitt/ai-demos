@@ -18,6 +18,8 @@ services:
       - ./db/seed.sql:/docker-entrypoint-initdb.d/01-seed.sql:ro
       - ./db/seed_lots.sql:/docker-entrypoint-initdb.d/02-seed-lots.sql:ro
       - ./db/roles.sql:/docker-entrypoint-initdb.d/03-roles.sql:ro
+      - ./db/docs.sql:/docker-entrypoint-initdb.d/04-docs.sql:ro
+      - ./docs/company:/company-docs:ro
     healthcheck:
       # -h makes this wait until the load is finished: during setup Postgres does not listen on TCP.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "business"]

@@ -67,9 +67,22 @@ server after changing the wording.
 Definitions and limits are in `metrics.yaml`, where the 90 day sales window and the 180 day
 slow stock threshold are settings.
 
+## Company documents
+
+`search_company_docs` searches the made-up documents in `docs/company/` with Postgres
+full-text search and returns at most 3 passages with their file and heading. Each document
+names its allowed roles, and row-level security in the database enforces them. It matches
+words, not meaning, so a question worded unlike the document can miss.
+
+After changing a document, reload only the documents with:
+
+```powershell
+docker compose exec db psql -U postgres -d business -v ON_ERROR_STOP=1 -1 -f /docker-entrypoint-initdb.d/04-docs.sql
+```
+
 ## Usage log
 
-Every tool call is written to `logs/tool_calls.jsonl` with the role, the SQL, whether it was
+Every tool call is written to `logs/tool_calls.jsonl` with the role, the SQL or search question, whether it was
 answered or refused, the time taken, the rows and the size of the result. If it cannot be
 written, no data is returned. Summarize it, including repeated queries, with:
 
@@ -86,14 +99,16 @@ the client. Model token costs are not known to the server and are not estimated.
 .
 ├── docker-compose.yml       Postgres 16 on 127.0.0.1:15434
 ├── metrics.yaml             What each business number means
+├── docs/company/            Made-up company documents
 ├── pyproject.toml           Dependencies and tool settings
 ├── db/
 │   ├── seed.sql             The made-up data (do not edit)
 │   ├── generate_data.py     How seed.sql was made (running it overwrites the file)
 │   ├── seed_lots.sql        Made-up stock lots, loaded after seed.sql
-│   └── roles.sql            The read-only roles and what each can read
+│   ├── roles.sql            The read-only roles and what each can read
+│   └── docs.sql             Loads the documents and sets who can read them
 ├── src/ask_the_business/
-│   ├── server.py            The three MCP tools
+│   ├── server.py            The four MCP tools
 │   ├── guard.py             SQL checks
 │   ├── database.py          Connections, row limit, timeout, startup check
 │   ├── audit.py             Tool-call log
