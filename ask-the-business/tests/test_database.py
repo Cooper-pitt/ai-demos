@@ -207,3 +207,23 @@ def test_env_values_that_cannot_be_read_safely_are_refused(raw, tmp_path, monkey
     monkeypatch.setattr(database, "ENV_PATH", env_file)
     with pytest.raises(RuntimeError, match="SALES_PASSWORD"):
         database.password("sales")
+
+
+def test_lot_counts():
+    with connect_as_admin() as admin:
+        row = admin.execute(
+            "SELECT count(*), count(*) FILTER (WHERE qa_status = 'released') FROM inventory_lots"
+        ).fetchone()
+    assert row == (32, 30)
+
+
+def test_released_lots_add_up_to_on_hand_for_every_product():
+    query = """
+        SELECT count(*), count(*) FILTER (WHERE i.on_hand IS DISTINCT FROM COALESCE(l.units, 0))
+        FROM products p
+        LEFT JOIN inventory i USING (product_id)
+        LEFT JOIN (SELECT product_id, SUM(quantity) AS units FROM inventory_lots
+                   WHERE qa_status = 'released' GROUP BY product_id) l USING (product_id)
+    """
+    with connect_as_admin() as admin:
+        assert admin.execute(query).fetchone() == (30, 0)

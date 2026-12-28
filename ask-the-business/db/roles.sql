@@ -1,4 +1,4 @@
--- The two database roles the MCP server can connect as. Runs after seed.sql.
+-- The two database roles the MCP server can connect as. Runs after seed.sql and seed_lots.sql.
 -- Both can only read. Only finance can read products.unit_cost.
 -- The passwords come from .env, passed in by docker-compose.yml.
 

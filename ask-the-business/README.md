@@ -59,6 +59,7 @@ changing the wording.
 ├── db/
 │   ├── seed.sql             The made-up data (do not edit)
 │   ├── generate_data.py     How seed.sql was made (running it overwrites the file)
+│   ├── seed_lots.sql        Made-up stock lots, loaded after seed.sql
 │   └── roles.sql            The read-only sales and finance roles
 ├── src/ask_the_business/
 │   ├── server.py            The three MCP tools
