@@ -30,6 +30,7 @@ def record(
 
     In: the log path and the details of one call. The returned rows are not stored, only how
     many and their size.
+    Why: it leaves a record of each query, question and refusal.
     """
     entry = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),

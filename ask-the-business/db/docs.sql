@@ -39,6 +39,7 @@ GRANT SELECT ON docs.sections TO sales, finance, operations;
 -- and each heading needs a "Summary:" line under it.
 -- Text above the first "## " heading is not searchable.
 -- In: a file name and its text. Out: nothing; it replaces that file's rows.
+-- Why: one row per section, so each can be listed, opened and hidden on its own.
 CREATE FUNCTION docs.load(file text, content text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     body  text := replace(content, chr(13), '');

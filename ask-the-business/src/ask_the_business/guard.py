@@ -33,6 +33,7 @@ def check(sql: str) -> None:
     It also refuses unrecognised functions, casts to reg* types and SQL that cannot be read.
 
     In: the SQL text. Out: nothing; passing means no error. It changes nothing in the SQL.
+    Why: a bad query is stopped with a clear reason before it reaches Postgres.
     """
     # The SQL is parsed, not matched as text, so comments, quoting and nesting cannot hide
     # what a query does.
@@ -78,7 +79,11 @@ def _check_tables(query: exp.Expression) -> None:
 
 
 def _visible_ctes(node: exp.Expression) -> set[str]:
-    """The WITH names that `node` can actually refer to, following Postgres scope rules."""
+    """The WITH names that `node` can actually refer to, following Postgres scope rules.
+
+    In: a table in the parsed query. Out: a set of names. Why: elsewhere the same name means
+    a real table, which has to be on the allowed list.
+    """
     names: set[str] = set()
     while parent := node.parent:
         if isinstance(parent, exp.With):
@@ -96,7 +101,10 @@ def _visible_ctes(node: exp.Expression) -> set[str]:
 
 
 def _check_types(query: exp.Expression) -> None:
-    """In: the parsed query. Raises Refused for a cast to a reg* type."""
+    """In: the parsed query. Raises Refused for a cast to a reg* type.
+
+    Why: such a cast reads the system catalogs without naming a table.
+    """
     # Casting to regclass, regrole and the like looks names up in the system catalogs.
     for cast in query.find_all(exp.Cast):
         name = cast.to.sql(dialect="postgres").lower().replace('"', "").split(".")[-1]
@@ -105,7 +113,10 @@ def _check_types(query: exp.Expression) -> None:
 
 
 def _check_functions(query: exp.Expression) -> None:
-    """In: the parsed query. Raises Refused for version() or an unrecognised function."""
+    """In: the parsed query. Raises Refused for version() or an unrecognised function.
+
+    Why: some Postgres functions can run SQL from a string or change settings.
+    """
     if query.find(exp.CurrentVersion):
         raise Refused("function not allowed: version")
     for function in query.find_all(exp.Anonymous):

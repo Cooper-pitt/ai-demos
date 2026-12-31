@@ -191,6 +191,9 @@ def search(role: str, question: str, database: str = DATABASE) -> list[dict[str,
     one), so a single chance word is not reported as a match. Words are compared by their
     English stem. Returns an empty list if none match. Row-level security decides which
     sections `role` can see.
+
+    In: the role and the question. Why: it finds a section when the model does not know
+    which file and heading to open.
     """
     query = """
         WITH words AS (
@@ -225,6 +228,8 @@ def list_sections(role: str, database: str = DATABASE) -> list[dict[str, str]]:
     """Return file, heading and summary of every section `role` can see.
 
     Hidden sections are left out by Postgres, not refused.
+
+    In: the role. Out: one dict per section. Why: the model picks what to open from this.
     """
     # The list lets the model choose by meaning, which word search cannot. The text is
     # left out so that a section must be opened before it is quoted.
@@ -242,6 +247,8 @@ def open_section(role: str, file: str, heading: str, database: str = DATABASE) -
     """Return the named section in a list, or an empty list.
 
     A hidden section and a missing one look the same, so a role cannot learn what exists.
+
+    In: the role, file and heading. Why: it returns the text of a rule, so it can be cited.
     """
     query = """
         SELECT file_name, heading, passage FROM docs.sections
@@ -276,6 +283,8 @@ def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
 def assert_read_only(connection: psycopg.Connection) -> None:
     """Return None for a safe role. Raise UnsafeRole if it is a superuser, can create in
     the public schema or can write to any table.
+
+    In: an open connection. Why: a login that was granted too much is caught at start.
     """
     # The read-only setting can be switched off by the session; missing grants cannot.
     query = """

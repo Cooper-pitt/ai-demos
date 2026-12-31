@@ -93,6 +93,7 @@ def create_server(
         """Register `function` as a tool and log every call to it, in this one place.
 
         In: a function. Out: the registered wrapper.
+        Why: every tool goes through here, so each one is logged the same way.
         """
 
         # Logging here, around every tool, means a new tool cannot forget to. The log is
@@ -100,6 +101,7 @@ def create_server(
         # wraps keeps the name and parameters, which the model sees for each tool.
         @functools.wraps(function)
         def logged(**arguments):
+            # In: the tool's arguments. Out: the tool's result, or its error.
             started = time.perf_counter()
 
             def log(reason: str | None = None, result: dict[str, Any] | None = None) -> None:
@@ -124,6 +126,7 @@ def create_server(
             try:
                 result = function(**arguments)
             except Exception as error:
+                # __cause__ is the error behind a ToolError. Log its plain reason.
                 log(reason=_reason(error.__cause__ or error))
                 raise
             log(result=result)
@@ -246,6 +249,8 @@ def main() -> None:
 
     Refuses to start without a known --role, if the database cannot be reached or if the
     role can write.
+
+    In: --role on the command line. Out: nothing. Why: this is the program Claude Code runs.
     """
     parser = argparse.ArgumentParser(description="Read-only MCP server over stdio.")
     parser.add_argument("--role", required=True, choices=database.ROLES)

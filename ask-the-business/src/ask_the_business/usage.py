@@ -41,6 +41,7 @@ def summarize(lines: list[str]) -> str:
     """Return a text report of the log lines. Unreadable lines are counted and skipped.
 
     In: the log file's lines. Out: totals, one row per role and tool, and repeated queries.
+    Why: it shows what was used, what was refused, how long it took and what repeats.
     """
     entries: list[dict[str, Any]] = []
     unreadable = 0
