@@ -1,5 +1,8 @@
 # The local Postgres that the server and the tests connect to. On first start it loads
 # the data, the roles and the documents from db/ and docs/company/.
+#
+# Run by: `docker compose up -d --wait` (README.md and the GitHub Actions workflow).
+# Without it: there would be no local database set up for the server and tests to use.
 name: ask-the-business
 
 services:

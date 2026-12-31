@@ -1,11 +1,14 @@
 -- The three read-only logins the server uses, and what each may read. This is where access
 -- to the business tables is enforced. Runs after seed.sql and seed_lots.sql.
+-- Run by: Postgres, when the database is first created (see docker-compose.yml).
+-- Without it: the three logins would not exist, so the server could not connect.
 
 -- The rules live in the database so that they hold whatever SQL the model writes. Only
 -- finance can read products.unit_cost. Operations can read stock and units, but no
 -- customers, refunds, prices or costs.
 -- The passwords come from .env, passed in by docker-compose.yml.
 
+-- \getenv copies an environment variable into psql, so no password is written here.
 \getenv sales_password SALES_PASSWORD
 \getenv finance_password FINANCE_PASSWORD
 \getenv operations_password OPERATIONS_PASSWORD

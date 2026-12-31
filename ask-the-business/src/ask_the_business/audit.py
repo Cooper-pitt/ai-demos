@@ -1,6 +1,9 @@
 """The tool-call log, one JSON object per line.
 
 server.py writes it on every tool call; usage.py summarizes it.
+
+Called by: the logged() wrapper in server.py.
+Without it: there would be no record of what was asked, run or refused.
 """
 
 import json
@@ -24,6 +27,9 @@ def record(
     """Append one call to `path` and return None. A `reason` means refused or failed.
 
     Errors are not caught: if the call cannot be logged, no data is returned.
+
+    In: the log path and the details of one call. The returned rows are not stored, only how
+    many and their size.
     """
     entry = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -39,5 +45,6 @@ def record(
         "result_bytes": result_bytes,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
+    # "a" appends, so earlier entries are never overwritten by this code.
     with path.open("a", encoding="utf-8") as log:
         log.write(json.dumps(entry) + "\n")

@@ -1,5 +1,8 @@
 -- Loads docs/company/*.md, split at "## " headings, and sets who can read each section.
 -- Runs after roles.sql. Safe to run again after a document changes.
+-- Run by: Postgres on first start, or by hand to reload documents (see README.md).
+-- Read by: list_sections(), open_section() and search() in database.py.
+-- Without it: there would be no docs.sections table, so the document tools would fail.
 
 DROP SCHEMA IF EXISTS docs CASCADE;
 -- A schema of their own: run_query and describe_tables only reach the public schema.
@@ -35,6 +38,7 @@ GRANT SELECT ON docs.sections TO sales, finance, operations;
 -- A document needs a "# Title", an "Allowed roles:" line and at least one "## " heading,
 -- and each heading needs a "Summary:" line under it.
 -- Text above the first "## " heading is not searchable.
+-- In: a file name and its text. Out: nothing; it replaces that file's rows.
 CREATE FUNCTION docs.load(file text, content text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
     body  text := replace(content, chr(13), '');
@@ -64,8 +68,10 @@ BEGIN
         RAISE EXCEPTION '% has no "## " heading', file;
     END IF;
 END $$;
+-- The three server logins cannot call the loader.
 REVOKE EXECUTE ON FUNCTION docs.load(text, text) FROM PUBLIC;
 
+-- Loads every .md file in the folder that docker-compose.yml mounts.
 SELECT docs.load(name, pg_read_file('/company-docs/' || name))
 FROM pg_ls_dir('/company-docs') AS name
 WHERE name LIKE '%.md';

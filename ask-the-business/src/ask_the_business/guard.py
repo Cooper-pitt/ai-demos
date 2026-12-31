@@ -2,6 +2,10 @@
 
 This is the first of two layers. The second is Postgres: a role that can only read,
 inside a read-only transaction.
+
+Called by: run_query in server.py, before database.fetch(). The tests call it directly.
+Without it: Postgres would still refuse writes and hidden columns, but this code would not stop
+reads of system tables or calls to risky functions such as set_config or query_to_xml.
 """
 
 import sqlglot
@@ -27,6 +31,8 @@ def check(sql: str) -> None:
     """Return None if `sql` is one SELECT over the allowed tables. Otherwise raise Refused.
 
     It also refuses unrecognised functions, casts to reg* types and SQL that cannot be read.
+
+    In: the SQL text. Out: nothing; passing means no error. It changes nothing in the SQL.
     """
     # The SQL is parsed, not matched as text, so comments, quoting and nesting cannot hide
     # what a query does.
@@ -35,6 +41,7 @@ def check(sql: str) -> None:
     except (sqlglot.errors.SqlglotError, RecursionError) as error:
         raise Refused("the SQL could not be parsed") from error
 
+    # Exactly one, so a second statement cannot ride along after a harmless SELECT.
     statements = [s for s in parsed if s and not isinstance(s, exp.Semicolon)]
     if len(statements) != 1:
         raise Refused("send exactly one statement")
@@ -53,6 +60,10 @@ def check(sql: str) -> None:
 
 
 def _check_tables(query: exp.Expression) -> None:
+    """In: the parsed query. Raises Refused for any table that is not on the list.
+
+    Why: it keeps queries to the business tables, away from system tables and other schemas.
+    """
     cte_names = {cte.alias for cte in query.find_all(exp.CTE)}
     # A WITH name such as pg_user could otherwise hide a read of a system table.
     if any(name.startswith("pg_") for name in cte_names):
@@ -85,6 +96,7 @@ def _visible_ctes(node: exp.Expression) -> set[str]:
 
 
 def _check_types(query: exp.Expression) -> None:
+    """In: the parsed query. Raises Refused for a cast to a reg* type."""
     # Casting to regclass, regrole and the like looks names up in the system catalogs.
     for cast in query.find_all(exp.Cast):
         name = cast.to.sql(dialect="postgres").lower().replace('"', "").split(".")[-1]
@@ -93,6 +105,7 @@ def _check_types(query: exp.Expression) -> None:
 
 
 def _check_functions(query: exp.Expression) -> None:
+    """In: the parsed query. Raises Refused for version() or an unrecognised function."""
     if query.find(exp.CurrentVersion):
         raise Refused("function not allowed: version")
     for function in query.find_all(exp.Anonymous):

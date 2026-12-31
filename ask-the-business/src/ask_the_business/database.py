@@ -1,6 +1,10 @@
 """Everything that talks to Postgres: logins, limits, documents and the start-up check.
 
 server.py calls these, always for the one role it was started with.
+
+Called by: server.py. The tests also call it.
+Without it: nothing could reach Postgres, and the row, size and time limits and the start-up
+check would be gone.
 """
 
 import json
@@ -46,9 +50,11 @@ class ResultTooLarge(Exception):
 def password(user: str) -> str:
     """Return `user`'s password, from the environment or else .env, as Compose does.
 
+    In: a login name. Out: its password. Why: passwords stay out of the code.
     Raises RuntimeError if it is not set or its .env line cannot be read safely.
     """
     name = f"{user.upper()}_PASSWORD"
+    # A real environment variable wins over .env.
     if name in os.environ:
         return os.environ[name]
     found = None
@@ -66,6 +72,8 @@ def _env_value(name: str, raw: str) -> str:
     """The text after `=` in .env, read the way Docker Compose reads it.
 
     Compose also replaces $NAME outside single quotes. That is refused here, not copied.
+    In: the variable name and the raw text. Out: the value. Why: Compose creates the database
+    logins from the same line, so both have to read it the same way.
     """
     raw = raw.strip()
     if raw.startswith("'"):
@@ -91,7 +99,9 @@ def _env_value(name: str, raw: str) -> str:
 def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
     """Return a read-only connection as `role`, with a statement timeout.
 
-    Fails if the password is missing or wrong, or the database cannot be reached.
+    In: the role, and optionally a database name. Why: every query starts here, so each one
+    gets the same limits. Fails if the password is missing or wrong, or the database cannot be
+    reached.
     """
     # Each role has its own login, so Postgres applies that role's grants whatever the SQL.
     connection = psycopg.connect(
@@ -103,6 +113,7 @@ def connect(role: str, database: str = DATABASE) -> psycopg.Connection:
         connect_timeout=5,
         options=f"-c statement_timeout={TIMEOUT_MS}",
     )
+    # Transactions start read-only. A second safeguard behind the missing write grants.
     connection.read_only = True
     return connection
 
@@ -112,6 +123,9 @@ def fetch(role: str, sql: str, database: str = DATABASE) -> dict[str, Any]:
 
     Rows past MAX_ROWS are dropped. Raises ResultTooLarge over MAX_BYTES, and a psycopg
     error if Postgres refuses the query or it runs too long.
+
+    Why: it is the one place where the model's SQL runs. It does not check the SQL itself;
+    run_query calls guard.check() first.
     """
     with connect(role, database) as connection:
         _refuse_if_too_large(connection, sql)
@@ -148,7 +162,10 @@ def _refuse_if_too_large(connection: psycopg.Connection, sql: str) -> None:
 
     The query therefore runs twice: once here, once to return it. That costs time, but a
     size check made after fetching would already hold the huge value in memory.
+
+    In: an open connection and the SQL. Out: nothing, or ResultTooLarge.
     """
+    # A final semicolon is cut off, or the query could not be wrapped inside another.
     tokens = sqlglot.tokenize(sql, dialect="postgres")
     while tokens and tokens[-1].token_type == TokenType.SEMICOLON:
         tokens.pop()
@@ -238,7 +255,10 @@ def open_section(role: str, file: str, heading: str, database: str = DATABASE) -
 
 
 def describe(role: str, database: str = DATABASE) -> dict[str, list[str]]:
-    """Return each table's columns with their types, only those `role` can read."""
+    """Return each table's columns with their types, only those `role` can read.
+
+    In: the role. Out: {table: ["column type", ...]}. Why: the model needs real column names.
+    """
     # information_schema already filters by grants, so there is no second list to maintain.
     query = """
         SELECT table_name, column_name || ' ' || data_type

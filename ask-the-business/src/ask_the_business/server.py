@@ -1,6 +1,10 @@
 """The MCP server and its five tools: what Claude Code starts and talks to.
 
 Queries go through guard.py, then database.py. Every call is logged by audit.py.
+
+Called by: Claude Code, which runs it as `ask-the-business --role <role>` (main() below). The
+tests call create_server() directly, and usage.py imports LOG_PATH.
+Without it: the model would have no tools, and nothing would log what it asked for.
 """
 
 import argparse
@@ -61,7 +65,11 @@ for visitors, or sales and marketing staff for why something changed."""
 
 
 def load_metrics() -> list[dict[str, Any]]:
-    """Return the metrics in metrics.yaml, with each setting filled in."""
+    """Return the metrics in metrics.yaml, with each setting filled in.
+
+    In: nothing. Out: one dict per metric. Why: list_metrics sends these to the model, so
+    that a figure is defined the same way every time.
+    """
     text = METRICS_PATH.read_text(encoding="utf-8")
     for name, value in yaml.safe_load(text)["settings"].items():
         text = text.replace(f"{{{name}}}", str(value))
@@ -73,17 +81,23 @@ def create_server(
 ) -> MCPServer:
     """Return the server for one role. No tool takes a role, so the model cannot pick one.
 
-    Nothing is refused here: main() checks the role before serving.
+    In: the role, and optionally another database name or log file (the tests use these).
+    Out: the server, not yet running. Nothing is refused here: main() checks the role before
+    serving.
     """
     # A tool's docstring is the description sent to the model, so notes for readers of the
     # code are comments above it.
     server = MCPServer("ask-the-business", instructions=INSTRUCTIONS)
 
     def tool(function):
-        """Register `function` as a tool and log every call to it, in this one place."""
+        """Register `function` as a tool and log every call to it, in this one place.
+
+        In: a function. Out: the registered wrapper.
+        """
 
         # Logging here, around every tool, means a new tool cannot forget to. The log is
         # written before the result is returned, so a failed write means no data leaves.
+        # wraps keeps the name and parameters, which the model sees for each tool.
         @functools.wraps(function)
         def logged(**arguments):
             started = time.perf_counter()
@@ -106,6 +120,7 @@ def create_server(
                     result_bytes=size,
                 )
 
+            # A failed call is logged too, then raised so the model is told why.
             try:
                 result = function(**arguments)
             except Exception as error:
@@ -119,6 +134,7 @@ def create_server(
 
     # Every role sees every definition, so it can tell a figure it may not have from one
     # that does not exist. Postgres still refuses the query.
+    # In: nothing. Out: this role's name and every metric definition.
     @tool
     def list_metrics() -> dict[str, Any]:
         """The agreed definition of each business metric. Call this before writing SQL.
@@ -129,6 +145,7 @@ def create_server(
         """
         return {"your_role": role, "metrics": load_metrics()}
 
+    # In: nothing. Exists so that the model writes SQL with real column names.
     # Returns only the columns Postgres lets this role read. Refuses if the database fails.
     @tool
     def describe_tables() -> dict[str, Any]:
@@ -140,6 +157,8 @@ def create_server(
         except psycopg.Error as error:
             raise ToolError(_reason(error)) from error
 
+    # In: one SELECT. Out: the SQL, columns, rows, row_count and truncated. The only tool
+    # that runs SQL written by the model.
     # Refuses what guard.py rejects, a result that is too large, and anything Postgres
     # rejects. Checking first gives a clear reason; Postgres enforces access regardless.
     @tool
@@ -160,6 +179,7 @@ def create_server(
             raise ToolError(f"Refused: {_reason(error)}") from error
         return {"sql": sql, **result}
 
+    # In: nothing. Out: the sections this role can see.
     # A list the model reads and picks from, because matching words alone misses questions
     # worded differently from the document. Summaries only, so a rule has to be opened.
     @tool
@@ -174,6 +194,7 @@ def create_server(
             raise ToolError(_reason(error)) from error
         return {"sections": sections, "row_count": len(sections)}
 
+    # In: a question, or a file and heading. Out: the matching passages.
     # Opens or searches, never both. Refuses a mix of the two, over-long text and database
     # errors. These queries are fixed, with the text passed as values, so they skip guard.py.
     @tool
@@ -206,7 +227,10 @@ def create_server(
 
 
 def _reason(error: Exception) -> str:
-    """A short message the model can act on, for example to fix a column name."""
+    """A short message the model can act on, for example to fix a column name.
+
+    In: an exception. Out: one line of text, used both in the reply and in the log.
+    """
     if isinstance(error, psycopg.Error):
         if error.diag.message_primary:
             return error.diag.message_primary

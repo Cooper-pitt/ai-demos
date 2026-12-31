@@ -1,6 +1,9 @@
 """Summarizes the tool-call log that server.py writes: python -m ask_the_business.usage
 
 It reports what was measured. Model token costs are not in the log, so none are shown.
+
+Called by: a person at the command line. The server never runs it. The tests call summarize().
+Without it: the log would still be written, but you would have to read it line by line.
 """
 
 import argparse
@@ -17,7 +20,10 @@ from ask_the_business.server import LOG_PATH
 
 
 def _query_key(sql: str) -> tuple:
-    """The same for two queries that differ only in spacing, comments or a final semicolon."""
+    """The same for two queries that differ only in spacing, comments or a final semicolon.
+
+    In: SQL text. Out: a key used to count repeats.
+    """
     try:
         tokens = sqlglot.tokenize(sql, dialect="postgres")
     except sqlglot.errors.SqlglotError:
@@ -32,7 +38,10 @@ def _total(entries: list[dict[str, Any]], field: str) -> int | str:
 
 
 def summarize(lines: list[str]) -> str:
-    """Return a text report of the log lines. Unreadable lines are counted and skipped."""
+    """Return a text report of the log lines. Unreadable lines are counted and skipped.
+
+    In: the log file's lines. Out: totals, one row per role and tool, and repeated queries.
+    """
     entries: list[dict[str, Any]] = []
     unreadable = 0
     for line in lines:

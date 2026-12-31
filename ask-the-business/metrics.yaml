@@ -1,5 +1,8 @@
 # The agreed meaning of each business number, so that every answer counts it the same way.
 # The list_metrics tool sends these to the model, which writes its SQL from them.
+#
+# Read by: load_metrics() in server.py, which the list_metrics tool calls. Tests run each one.
+# Without it: list_metrics would fail, and the model would have no agreed definitions.
 
 # A query is: SELECT <sql> <from>, plus any extra filters with AND.
 # Periods are always filtered on o.order_date. Stock is current only and has no period.
@@ -8,6 +11,7 @@
 # so operations can run them without being able to read refunds.
 
 # Each setting replaces {its_name} below, so a threshold is changed in one place.
+# Why 90 and 180 days: reason not recorded.
 settings:
   sales_window_days: 90
   slow_stock_days: 180
@@ -51,6 +55,8 @@ shared:
     ) s USING (product_id)
     WHERE TRUE
 
+# Each entry: meaning, sql, from, tables, excludes and sometimes requires_role.
+# No requires_role means every role can run it.
 metrics:
   - name: gross_revenue
     meaning: Sales at the price charged, before discounts and refunds.
